@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Ders Paketi Oluştur — PT Yönetim{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-lg-6">
+    <div class="d-flex align-items-center mb-3">
+      <a href="{{ url_for('packages') }}" class="btn btn-outline-secondary btn-sm me-3">
+        <i class="fa-solid fa-arrow-left"></i>
+      </a>
+      <h4 class="fw-bold mb-0">
+        <i class="fa-solid fa-layer-group me-2 text-primary"></i>Ders Paketi Oluştur
+      </h4>
+    </div>
+
+    <div class="alert alert-info py-2 small">
+      <i class="fa-solid fa-circle-info me-1"></i>
+      Üyeye sabit gün/saat belirleyin. Sistem başlangıç tarihinden itibaren seçilen
+      gün/saatte ders sayısı kadar otomatik seans oluşturur.
+    </div>
+
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <form method="POST">
+          <div class="row g-3">
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Personal Trainer <span class="text-danger">*</span></label>
+              <select name="pt_id" class="form-select" required>
+                {% for pt in pt_list %}
+                <option value="{{ pt.id }}" {% if pt.id == prefill_pt %}selected{% endif %}>
+                  {{ pt.full_name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Üye <span class="text-danger">*</span></label>
+              <select name="member_id" class="form-select" required>
+                <option value="">Üye seçin...</option>
+                {% for m in members %}
+                <option value="{{ m.id }}">{{ m.full_name }}{% if m.phone %} — {{ m.phone }}{% endif %}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Başlangıç Tarihi <span class="text-danger">*</span></label>
+              <input type="date" name="start_date" class="form-control" required
+                     value="{{ today.strftime('%Y-%m-%d') }}">
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Toplam Ders Sayısı <span class="text-danger">*</span></label>
+              <input type="number" name="total_sessions" class="form-control"
+                     min="1" max="200" value="12" required>
+            </div>
+
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Ders Günü <span class="text-danger">*</span></label>
+              <select name="day_of_week" class="form-select" required>
+                {% for day in days_tr %}
+                <option value="{{ loop.index0 }}">{{ day }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Saat <span class="text-danger">*</span></label>
+              <select name="session_time" class="form-select" required>
+                {% for h in range(6, 24) %}{% for m in [0, 30] %}
+                  <option value="{{ '%02d:%02d'|format(h, m) }}">{{ '%02d:%02d'|format(h, m) }}</option>
+                {% endfor %}{% endfor %}
+              </select>
+            </div>
+
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Süre</label>
+              <select name="duration_min" class="form-select">
+                <option value="30">30 dakika</option>
+                <option value="45">45 dakika</option>
+                <option value="60" selected>1 saat</option>
+                <option value="90">1.5 saat</option>
+                <option value="120">2 saat</option>
+              </select>
+            </div>
+
+            <div class="col-12">
+              <label class="form-label fw-semibold">Notlar</label>
+              <input type="text" name="notes" class="form-control"
+                     placeholder="Opsiyonel not...">
+            </div>
+
+          </div>
+
+          <hr class="my-4">
+          <div class="d-flex gap-2 justify-content-end">
+            <a href="{{ url_for('packages') }}" class="btn btn-outline-secondary">İptal</a>
+            <button type="submit" class="btn btn-primary px-4">
+              <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Seansları Oluştur
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}PT Yönetim Sistemi{% endblock %}</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  {% block head %}{% endblock %}
+</head>
+<body>
+
+{% if current_user.is_authenticated %}
+<nav class="navbar navbar-expand-lg navbar-dark navbar-custom">
+  <div class="container-fluid">
+    <a class="navbar-brand fw-bold" href="{{ url_for('dashboard') }}">
+      <i class="fa-solid fa-dumbbell me-2"></i>PT Yönetim
+    </a>
+    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navmenu">
+      <span class="navbar-toggler-icon"></span>
+    </button>
+    <div class="collapse navbar-collapse" id="navmenu">
+      <ul class="navbar-nav me-auto">
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}"
+             href="{{ url_for('dashboard') }}">
+            <i class="fa-solid fa-house me-1"></i>Anasayfa
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'calendar' %}active{% endif %}"
+             href="{{ url_for('calendar') }}">
+            <i class="fa-solid fa-calendar-days me-1"></i>Takvim
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if 'member' in (request.endpoint or '') %}active{% endif %}"
+             href="{{ url_for('members') }}">
+            <i class="fa-solid fa-users me-1"></i>Üyeler
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'session_add' %}active{% endif %}"
+             href="{{ url_for('session_add') }}">
+            <i class="fa-solid fa-plus-circle me-1"></i>Seans Ekle
+          </a>
+        </li>
+        {% if false %}{# Paketler ve Müsaitlik gizlendi — açmak için 'false' sil #}
+        <li class="nav-item">
+          <a class="nav-link {% if 'package' in (request.endpoint or '') %}active{% endif %}"
+             href="{{ url_for('packages') }}">
+            <i class="fa-solid fa-layer-group me-1"></i>Paketler
+          </a>
+        </li>
+        <li class="nav-item">
+          <a class="nav-link {% if request.endpoint == 'availability' %}active{% endif %}"
+             href="{{ url_for('availability') }}">
+            <i class="fa-solid fa-clock me-1"></i>Müsaitlik
+          </a>
+        </li>
+        {% endif %}
+        {% if current_user.is_admin %}
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle {% if 'admin' in (request.endpoint or '') %}active{% endif %}"
+             href="#" data-bs-toggle="dropdown">
+            <i class="fa-solid fa-shield-halved me-1"></i>Yönetim
+          </a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="{{ url_for('admin_users') }}">
+              <i class="fa-solid fa-user-gear me-1"></i>PT Kullanıcıları
+            </a></li>
+          </ul>
+        </li>
+        {% endif %}
+      </ul>
+      <ul class="navbar-nav">
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown">
+            <i class="fa-solid fa-circle-user me-1"></i>
+            {{ current_user.full_name }}
+            {% if current_user.is_admin %}
+              <span class="badge bg-warning text-dark ms-1">Admin</span>
+            {% endif %}
+          </a>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><a class="dropdown-item" href="{{ url_for('change_password') }}">
+              <i class="fa-solid fa-key me-1"></i>Şifre Değiştir
+            </a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item text-danger" href="{{ url_for('logout') }}">
+              <i class="fa-solid fa-right-from-bracket me-1"></i>Çıkış
+            </a></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+{% endif %}
+
+<div class="container-fluid py-4 px-4 px-lg-5">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+        {{ message }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+      </div>
+    {% endfor %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

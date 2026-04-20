@@ -1,0 +1,736 @@
+{% extends "base.html" %}
+{% block title %}{% if action == 'add' %}Seans Ekle{% else %}Seans Düzenle{% endif %} — PT Yönetim{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-xl-9 col-lg-11">
+
+    <div class="d-flex align-items-center mb-3">
+      <a href="{{ url_for('calendar') }}" class="btn btn-outline-secondary btn-sm me-3">
+        <i class="fa-solid fa-arrow-left"></i>
+      </a>
+      <h4 class="fw-bold mb-0">
+        <i class="fa-solid fa-calendar-{% if action == 'add' %}plus{% else %}pen{% endif %} me-2 text-success"></i>
+        {% if action == 'add' %}Seans Ekle{% else %}Seans Düzenle{% endif %}
+      </h4>
+    </div>
+
+    {% if action == 'add' %}
+    <!-- ─── SEKMELER ────────────────────────────────────────────── -->
+    <ul class="nav nav-tabs mb-3" id="modeTabs">
+      <li class="nav-item">
+        <button class="nav-link active fw-semibold" data-bs-toggle="tab" data-bs-target="#tabWeekly">
+          <i class="fa-solid fa-calendar-week me-1"></i>Haftalık Program
+        </button>
+      </li>
+      <li class="nav-item">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabManual">
+          <i class="fa-solid fa-list-ol me-1"></i>Tek Seans / Manuel
+        </button>
+      </li>
+    </ul>
+
+    <div class="tab-content">
+
+      <!-- ══════════════════════════════════════════════════════════
+           TAB 1 — HAFTALIK PROGRAM
+           ══════════════════════════════════════════════════════════ -->
+      <div class="tab-pane fade show active" id="tabWeekly">
+        <form method="POST" id="weeklyForm">
+          <input type="hidden" name="mode" value="weekly">
+
+          <!-- PT & Üye -->
+          <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label fw-semibold">Personal Trainer <span class="text-danger">*</span></label>
+                  <select name="pt_id" id="ptSelectW" class="form-select" required>
+                    {% for pt in pt_list %}
+                    <option value="{{ pt.id }}" {% if pt.id == prefill_pt %}selected{% endif %}>{{ pt.full_name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label fw-semibold">Üye <span class="text-danger">*</span></label>
+                  <select name="member_id" id="memberSelectW" class="form-select" required>
+                    <option value="">Üye seçin...</option>
+                    {% for m in members %}
+                    <option value="{{ m.id }}"
+                      {% if m.id == prefill_member %}selected{% endif %}
+                      data-start="{{ m.membership_start.strftime('%Y-%m-%d') if m.membership_start else '' }}"
+                      data-total="{{ m.agreed_sessions or 0 }}">
+                      {{ m.full_name }}{% if m.phone %} — {{ m.phone }}{% endif %}
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Başlangıç & Toplam -->
+          <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+              <div class="row g-3 align-items-end">
+                <div class="col-md-5">
+                  <label class="form-label fw-semibold">Başlangıç Tarihi <span class="text-danger">*</span></label>
+                  <input type="date" name="start_date" id="startDateW" class="form-control" required
+                         value="{{ prefill_date }}">
+                </div>
+                <div class="col-md-4">
+                  <label class="form-label fw-semibold">Ders Sayısı <span class="text-danger">*</span></label>
+                  <div class="input-group">
+                    <input type="number" name="total_sessions" id="totalSessionsW"
+                           class="form-control" min="1" max="500" required>
+                    <span class="input-group-text">ders</span>
+                  </div>
+                </div>
+                <div class="col-md-3">
+                  <div id="memberInfo" class="text-muted small d-none">
+                    <i class="fa-solid fa-circle-info me-1"></i>
+                    <span id="memberInfoText"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Günlük Program -->
+          <div class="card border-0 shadow-sm mb-3">
+            <div class="card-header bg-white border-bottom py-3">
+              <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <h6 class="fw-bold mb-0">
+                  <i class="fa-solid fa-calendar-days me-1 text-primary"></i>Haftalık Program
+                </h6>
+                <!-- Hızlı toplu saat uygulama -->
+                <div class="d-flex align-items-center gap-2">
+                  <span class="text-muted small text-nowrap">Seçili günlere uygula:</span>
+                  <select id="quickTime" class="form-select form-select-sm" style="width:90px">
+                    <option value="">Saat</option>
+                    {% for h in range(6, 24) %}{% for m in [0, 30] %}
+                      <option value="{{ '%02d:%02d'|format(h, m) }}">{{ '%02d:%02d'|format(h, m) }}</option>
+                    {% endfor %}{% endfor %}
+                  </select>
+                  <select id="quickDur" class="form-select form-select-sm" style="width:90px">
+                    <option value="30">30 dk</option>
+                    <option value="45">45 dk</option>
+                    <option value="60" selected>1 saat</option>
+                    <option value="90">1.5 saat</option>
+                  </select>
+                  <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" onclick="quickFill()">
+                    <i class="fa-solid fa-wand-magic-sparkles me-1"></i>Uygula
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="card-body p-0">
+              <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                  <tr>
+                    <th style="width:50px" class="text-center">Seç</th>
+                    <th>Gün</th>
+                    <th style="width:130px">Saat</th>
+                    <th style="width:120px">Süre</th>
+                    <th style="width:130px">Durum</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for i in range(7) %}
+                  <tr id="dayRow_{{ i }}" class="{% if i >= 5 %}table-warning{% endif %}">
+                    <td class="text-center">
+                      <input class="form-check-input day-check" type="checkbox"
+                             name="day_{{ i }}" id="dayCheck_{{ i }}" value="1"
+                             style="width:1.3em;height:1.3em"
+                             onchange="toggleDay({{ i }})">
+                    </td>
+                    <td>
+                      <label class="form-check-label fw-semibold" for="dayCheck_{{ i }}">
+                        {% if i >= 5 %}
+                          <span class="text-warning me-1"><i class="fa-solid fa-sun fa-xs"></i></span>
+                        {% endif %}
+                        {{ days_tr[i] }}
+                      </label>
+                    </td>
+                    <td>
+                      <select name="day_time_{{ i }}" id="dayTime_{{ i }}"
+                              class="form-select form-select-sm" disabled
+                              onchange="checkDayConflict({{ i }})">
+                        <option value="">--</option>
+                        {% for h in range(6, 24) %}{% for m in [0, 30] %}
+                          <option value="{{ '%02d:%02d'|format(h, m) }}">{{ '%02d:%02d'|format(h, m) }}</option>
+                        {% endfor %}{% endfor %}
+                      </select>
+                    </td>
+                    <td>
+                      <select name="day_dur_{{ i }}" id="dayDur_{{ i }}"
+                              class="form-select form-select-sm" disabled
+                              onchange="checkDayConflict({{ i }})">
+                        <option value="30">30 dk</option>
+                        <option value="45">45 dk</option>
+                        <option value="60" selected>1 saat</option>
+                        <option value="90">1.5 saat</option>
+                      </select>
+                    </td>
+                    <td id="conflictBadge_{{ i }}"></td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="d-flex gap-2 justify-content-end">
+            <a href="{{ url_for('calendar') }}" class="btn btn-outline-secondary">İptal</a>
+            <button type="submit" id="weeklySubmitBtn" class="btn btn-primary px-4">
+              <i class="fa-solid fa-wand-magic-sparkles me-2"></i>Takvime Yerleştir
+            </button>
+          </div>
+        </form>
+
+        <!-- PT Meşguliyet Paneli -->
+        <div id="ptOverviewCard" class="card border-0 shadow-sm mt-3 d-none">
+          <div class="card-header bg-white border-bottom py-2 d-flex justify-content-between align-items-center">
+            <h6 class="fw-bold mb-0 text-secondary small">
+              <i class="fa-solid fa-clock-rotate-left me-1 text-primary"></i>
+              <span id="ptOverviewTitle">PT'nin Meşgul Saatleri</span>
+              <span class="text-muted fw-normal">(önümüzdeki 8 hafta)</span>
+            </h6>
+            <button type="button" class="btn-close btn-sm" onclick="document.getElementById('ptOverviewCard').classList.add('d-none')"></button>
+          </div>
+          <div class="card-body p-3" id="ptOverviewBody">
+            <div class="text-center text-muted py-2"><span class="spinner-border spinner-border-sm"></span></div>
+          </div>
+        </div>
+
+      </div><!-- /tabWeekly -->
+
+
+      <!-- ══════════════════════════════════════════════════════════
+           TAB 2 — MANUEL / TEK SEANS
+           ══════════════════════════════════════════════════════════ -->
+      <div class="tab-pane fade" id="tabManual">
+        <form method="POST" id="manualForm">
+          <input type="hidden" name="mode" value="manual">
+          <input type="hidden" name="row_count" id="rowCount" value="1">
+
+          <div class="card border-0 shadow-sm mb-3">
+            <div class="card-body">
+              <div class="row g-3">
+                <div class="col-md-6">
+                  <label class="form-label fw-semibold">Personal Trainer <span class="text-danger">*</span></label>
+                  <select name="pt_id" id="ptSelectM" class="form-select" required>
+                    {% for pt in pt_list %}
+                    <option value="{{ pt.id }}" {% if pt.id == prefill_pt %}selected{% endif %}>{{ pt.full_name }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label fw-semibold">Üye <span class="text-danger">*</span></label>
+                  <select name="member_id" id="memberSelectM" class="form-select" required>
+                    <option value="">Üye seçin...</option>
+                    {% for m in members %}
+                    <option value="{{ m.id }}" {% if m.id == prefill_member %}selected{% endif %}>
+                      {{ m.full_name }}{% if m.phone %} — {{ m.phone }}{% endif %}
+                    </option>
+                    {% endfor %}
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <h6 class="fw-bold mb-0 text-secondary"><i class="fa-solid fa-list-ol me-1"></i>Seanslar</h6>
+            <button type="button" class="btn btn-outline-success btn-sm" onclick="addRow()">
+              <i class="fa-solid fa-plus me-1"></i>Satır Ekle
+            </button>
+          </div>
+
+          <div class="table-responsive">
+            <table class="table table-bordered align-middle mb-2" id="sessionsTable">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:36px">#</th>
+                  <th>Tarih</th>
+                  <th>Başlangıç</th>
+                  <th>Bitiş</th>
+                  <th>Hızlı Süre</th>
+                  <th class="text-center"><i class="fa-solid fa-person-running text-warning"></i> Kardiyo</th>
+                  <th>Not</th>
+                  <th style="width:40px"></th>
+                </tr>
+              </thead>
+              <tbody id="rowsBody"></tbody>
+            </table>
+          </div>
+
+          <div id="conflictZone"></div>
+
+          <div class="d-flex gap-2 justify-content-end mt-3">
+            <a href="{{ url_for('calendar') }}" class="btn btn-outline-secondary">İptal</a>
+            <button type="submit" id="submitBtnM" class="btn btn-success px-4">
+              <i class="fa-solid fa-floppy-disk me-2"></i>Seansları Kaydet
+            </button>
+          </div>
+        </form>
+      </div><!-- /tabManual -->
+
+    </div><!-- /tab-content -->
+
+    {% else %}
+    <!-- ══════════════════════════════════════════════════════════
+         DÜZENLEME MODU (TEKİL SEANS)
+         ══════════════════════════════════════════════════════════ -->
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4">
+        <form method="POST">
+          <input type="hidden" name="mode" value="manual">
+          <input type="hidden" name="row_count" value="1">
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Personal Trainer</label>
+              <select name="pt_id" id="ptSelectE" class="form-select" required>
+                {% for pt in pt_list %}
+                <option value="{{ pt.id }}" {% if pt.id == prefill_pt %}selected{% endif %}>{{ pt.full_name }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Üye</label>
+              <select name="member_id" class="form-select" required>
+                {% for m in members %}
+                <option value="{{ m.id }}" {% if session and session.member_id == m.id %}selected{% endif %}>
+                  {{ m.full_name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Tarih <span class="text-danger">*</span></label>
+              <input type="date" name="date" class="form-control" required
+                     value="{{ session.date.strftime('%Y-%m-%d') if session else '' }}">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Başlangıç <span class="text-danger">*</span></label>
+              <select name="start_time" id="editStart" class="form-select" required>
+                {% set cur = session.start_time.strftime('%H:%M') if session else '' %}
+                {% for h in range(6,24) %}{% for m in [0,30] %}
+                  {% set t = '%02d:%02d'|format(h,m) %}
+                  <option value="{{ t }}" {% if t == cur %}selected{% endif %}>{{ t }}</option>
+                {% endfor %}{% endfor %}
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Bitiş <span class="text-danger">*</span></label>
+              <select name="end_time" id="editEnd" class="form-select" required>
+                {% set cur = session.end_time.strftime('%H:%M') if session else '' %}
+                {% for h in range(6,24) %}{% for m in [0,30] %}
+                  {% set t = '%02d:%02d'|format(h,m) %}
+                  <option value="{{ t }}" {% if t == cur %}selected{% endif %}>{{ t }}</option>
+                {% endfor %}{% endfor %}
+              </select>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+              <div class="btn-group btn-group-sm w-100">
+                <button type="button" class="btn btn-outline-secondary" onclick="editDuration(30)">30dk</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="editDuration(60)">1s</button>
+                <button type="button" class="btn btn-outline-secondary" onclick="editDuration(90)">1.5s</button>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Durum</label>
+              <select name="status" class="form-select">
+                <option value="scheduled" {% if session.status=='scheduled' %}selected{% endif %}>Planlandı</option>
+                <option value="completed" {% if session.status=='completed' %}selected{% endif %}>Tamamlandı</option>
+                <option value="cancelled" {% if session.status=='cancelled' %}selected{% endif %}>İptal</option>
+              </select>
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+              <div class="form-check form-switch ms-1 mb-1">
+                <input class="form-check-input" type="checkbox" name="kardiyo" id="kardiyoEdit"
+                       style="width:2.4em;height:1.3em"
+                       {% if session.session_type=='kardiyo' %}checked{% endif %}>
+                <label class="form-check-label fw-semibold ms-2" for="kardiyoEdit">
+                  <i class="fa-solid fa-person-running text-warning me-1"></i>Kardiyo
+                </label>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">Not</label>
+              <input type="text" name="notes" class="form-control"
+                     value="{{ session.notes or '' if session else '' }}">
+            </div>
+          </div>
+
+          <hr class="my-4">
+          <div class="d-flex gap-2 justify-content-end">
+            <a href="{{ url_for('calendar') }}" class="btn btn-outline-secondary">İptal</a>
+            <form method="POST" action="{{ url_for('session_delete', sid=session.id) }}"
+                  onsubmit="return confirm('Seansı silmek istediğinize emin misiniz?')" class="d-inline">
+              <button class="btn btn-danger"><i class="fa-solid fa-trash me-1"></i>Sil</button>
+            </form>
+            <button type="submit" class="btn btn-success px-4">
+              <i class="fa-solid fa-floppy-disk me-2"></i>Kaydet
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PREFILL_MEMBER = {{ prefill_member if action == 'add' else 0 }};
+const EXCLUDE_ID     = "{{ session.id if action == 'edit' and session else '' }}";
+const ACTION         = "{{ action }}";
+const PREFILL_DATE   = "{{ prefill_date }}";
+
+/* ────────────────────────────────────────────────────────────────
+   HAFTALIK PROGRAM TAB
+   ──────────────────────────────────────────────────────────────── */
+
+/** İlk tarihten itibaren dow (0=Pzt) gününün ilk tarihini hesapla */
+function getFirstOccurrence(startDateStr, dow) {
+  const start    = new Date(startDateStr + 'T00:00:00');
+  const startDow = (start.getDay() + 6) % 7; // JS Sun=0 → Mon=0
+  let daysAhead  = dow - startDow;
+  if (daysAhead < 0) daysAhead += 7;
+  const result = new Date(start);
+  result.setDate(result.getDate() + daysAhead);
+  return result.toISOString().slice(0, 10);
+}
+
+async function checkDayConflict(i) {
+  const badge     = document.getElementById(`conflictBadge_${i}`);
+  const cb        = document.getElementById(`dayCheck_${i}`);
+  if (!badge) return;
+  if (!cb?.checked) { badge.innerHTML = ''; return; }
+
+  const ptId     = document.getElementById('ptSelectW')?.value;
+  const startStr = document.getElementById('startDateW')?.value;
+  const timeVal  = document.getElementById(`dayTime_${i}`)?.value;
+  const durVal   = parseInt(document.getElementById(`dayDur_${i}`)?.value || 60);
+
+  if (!ptId || !startStr || !timeVal) { badge.innerHTML = ''; return; }
+
+  const firstDate = getFirstOccurrence(startStr, i);
+  const [h, m]    = timeVal.split(':').map(Number);
+  const endTotal  = h * 60 + m + durVal;
+  const endStr    = String(Math.floor(endTotal / 60) % 24).padStart(2, '0')
+                  + ':' + String(endTotal % 60).padStart(2, '0');
+
+  badge.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" style="width:.9rem;height:.9rem"></span>';
+
+  try {
+    const params = new URLSearchParams({ pt_id: ptId, date: firstDate, start: timeVal, end: endStr });
+    const res    = await fetch('/api/slot-kontrol?' + params);
+    const data   = await res.json();
+    const row    = document.getElementById(`dayRow_${i}`);
+
+    if (data.ok) {
+      badge.innerHTML = '<span class="badge bg-success"><i class="fa-solid fa-check me-1"></i>Müsait</span>';
+      row?.classList.remove('table-danger');
+    } else {
+      const tip = data.message || 'Çakışma var';
+      badge.innerHTML = `<span class="badge bg-danger" title="${tip}"><i class="fa-solid fa-xmark me-1"></i>Dolu</span>
+                         <div class="text-danger" style="font-size:.7rem;line-height:1.2">${tip}</div>`;
+      row?.classList.add('table-danger');
+    }
+    updateWeeklySubmitBtn();
+  } catch(e) { badge.innerHTML = ''; }
+}
+
+function checkAllDays() {
+  for (let i = 0; i < 7; i++) {
+    if (document.getElementById(`dayCheck_${i}`)?.checked) checkDayConflict(i);
+  }
+}
+
+function updateWeeklySubmitBtn() {
+  const btn = document.getElementById('weeklySubmitBtn');
+  if (!btn) return;
+  const hasConflict = document.querySelectorAll('#tabWeekly .table-danger').length > 0;
+  btn.disabled = hasConflict;
+  btn.title    = hasConflict ? 'Çakışan günler düzeltilmeden kaydedilemez.' : '';
+}
+
+/* ── PT Meşguliyet Paneli ──────────────────────────────────────── */
+const DAYS_TR_JS = ['Pazartesi','Salı','Çarşamba','Perşembe','Cuma','Cumartesi','Pazar'];
+
+async function loadPtOverview(ptId) {
+  if (!ptId) return;
+  const card  = document.getElementById('ptOverviewCard');
+  const body  = document.getElementById('ptOverviewBody');
+  const title = document.getElementById('ptOverviewTitle');
+  if (!card || !body) return;
+
+  card.classList.remove('d-none');
+  body.innerHTML = '<div class="text-center text-muted py-2"><span class="spinner-border spinner-border-sm"></span></div>';
+
+  try {
+    const res  = await fetch(`/api/pt-gunluk/${ptId}`);
+    const data = await res.json(); // {"0": [{slot,member},...], ...}
+
+    // Seçili PT adını bul
+    const ptSel = document.getElementById('ptSelectW');
+    if (ptSel && title) {
+      const opt = ptSel.options[ptSel.selectedIndex];
+      title.textContent = `${opt.text} — Meşgul Saatler`;
+    }
+
+    let html = '<div class="row g-2">';
+    for (let i = 0; i < 7; i++) {
+      const slots = data[String(i)] || [];
+      const dayClass = i >= 5 ? 'text-warning' : 'text-secondary';
+      html += `<div class="col-sm-6 col-lg-3">
+        <div class="border rounded p-2" style="min-height:56px">
+          <div class="fw-semibold small mb-1 ${dayClass}">${DAYS_TR_JS[i]}</div>`;
+      if (slots.length === 0) {
+        html += `<span class="badge bg-success-subtle text-success border border-success-subtle">Boş</span>`;
+      } else {
+        slots.forEach(s => {
+          html += `<span class="badge bg-danger-subtle text-danger border border-danger-subtle me-1 mb-1"
+                         title="${s.member}">${s.slot}</span>`;
+        });
+      }
+      html += '</div></div>';
+    }
+    html += '</div><div class="text-muted mt-2" style="font-size:.75rem"><i class="fa-solid fa-circle-info me-1"></i>Önümüzdeki 8 haftadaki normal seanslar gösterilmektedir. Kardiyo seanslar dahil değil.</div>';
+    body.innerHTML = html;
+  } catch(e) {
+    body.innerHTML = '<span class="text-muted small">Yüklenemedi.</span>';
+  }
+}
+
+function toggleDay(i) {
+  const on = document.getElementById(`dayCheck_${i}`).checked;
+  document.getElementById(`dayTime_${i}`).disabled = !on;
+  document.getElementById(`dayDur_${i}`).disabled  = !on;
+  if (on) {
+    const qt = document.getElementById('quickTime').value;
+    if (qt && !document.getElementById(`dayTime_${i}`).value) {
+      document.getElementById(`dayTime_${i}`).value = qt;
+    }
+    checkDayConflict(i);
+  } else {
+    const badge = document.getElementById(`conflictBadge_${i}`);
+    if (badge) badge.innerHTML = '';
+    document.getElementById(`dayRow_${i}`)?.classList.remove('table-danger');
+    updateWeeklySubmitBtn();
+  }
+}
+
+function quickFill() {
+  const t   = document.getElementById('quickTime').value;
+  const dur = document.getElementById('quickDur').value;
+  document.querySelectorAll('.day-check:checked').forEach(cb => {
+    const i = parseInt(cb.id.replace('dayCheck_', ''));
+    if (t)   document.getElementById(`dayTime_${i}`).value = t;
+    if (dur) document.getElementById(`dayDur_${i}`).value  = dur;
+    checkDayConflict(i);
+  });
+}
+
+async function loadMemberSchedule(mid) {
+  if (!mid) return;
+  try {
+    const res  = await fetch(`/api/uye-program/${mid}`);
+    const data = await res.json();
+
+    if (data.membership_start) document.getElementById('startDateW').value = data.membership_start;
+    if (data.agreed_sessions > 0) document.getElementById('totalSessionsW').value = data.agreed_sessions;
+
+    const infoDiv = document.getElementById('memberInfo');
+    if (data.membership_start || data.agreed_sessions) {
+      document.getElementById('memberInfoText').textContent =
+        `Başlangıç: ${data.membership_start || '—'}  |  Anlaşılan: ${data.agreed_sessions} ders`;
+      infoDiv.classList.remove('d-none');
+    }
+
+    // Önceki gün seçimlerini temizle
+    for (let i = 0; i < 7; i++) {
+      document.getElementById(`dayCheck_${i}`).checked = false;
+      document.getElementById(`dayTime_${i}`).disabled = true;
+      document.getElementById(`dayTime_${i}`).value    = '';
+      document.getElementById(`dayDur_${i}`).disabled  = true;
+      document.getElementById(`dayDur_${i}`).value     = '60';
+      const badge = document.getElementById(`conflictBadge_${i}`);
+      if (badge) badge.innerHTML = '';
+      document.getElementById(`dayRow_${i}`)?.classList.remove('table-danger');
+    }
+
+    // Kayıtlı programı yükle + çakışma kontrol et
+    const promises = [];
+    data.schedule.forEach(s => {
+      const cb = document.getElementById(`dayCheck_${s.day_of_week}`);
+      if (cb) {
+        cb.checked = true;
+        const tEl = document.getElementById(`dayTime_${s.day_of_week}`);
+        const dEl = document.getElementById(`dayDur_${s.day_of_week}`);
+        tEl.disabled = false; tEl.value = s.session_time;
+        dEl.disabled = false; dEl.value = String(s.duration_min);
+        promises.push(checkDayConflict(s.day_of_week));
+      }
+    });
+    await Promise.all(promises);
+  } catch(e) { console.error(e); }
+}
+
+document.getElementById('memberSelectW')?.addEventListener('change', function() {
+  loadMemberSchedule(this.value);
+});
+
+/* ────────────────────────────────────────────────────────────────
+   MANUEL TAB — dinamik satırlar
+   ──────────────────────────────────────────────────────────────── */
+function buildTimeOptions(selected) {
+  let html = '<option value="">--</option>';
+  for (let h = 6; h < 24; h++) {
+    for (const m of [0, 30]) {
+      const val = String(h).padStart(2,'0') + ':' + String(m).padStart(2,'0');
+      html += `<option value="${val}"${val === selected ? ' selected' : ''}>${val}</option>`;
+    }
+  }
+  return html;
+}
+
+let rowIndex = 0;
+
+function addRow(date='', start='', end='') {
+  const idx   = rowIndex++;
+  const tbody = document.getElementById('rowsBody');
+  const tr    = document.createElement('tr');
+  tr.id = `row_${idx}`;
+  tr.innerHTML = `
+    <td class="text-center text-muted fw-semibold small">${idx+1}</td>
+    <td><input type="date" name="date_${idx}" class="form-control form-control-sm"
+               value="${date || PREFILL_DATE}" required onchange="checkRowConflict(${idx})"></td>
+    <td><select name="start_${idx}" id="start_${idx}" class="form-select form-select-sm" required
+                onchange="autoEnd(${idx}); checkRowConflict(${idx})">${buildTimeOptions(start)}</select></td>
+    <td><select name="end_${idx}" id="end_${idx}" class="form-select form-select-sm" required
+                onchange="checkRowConflict(${idx})">${buildTimeOptions(end)}</select></td>
+    <td>
+      <div class="btn-group btn-group-sm">
+        <button type="button" class="btn btn-outline-secondary" onclick="setDur(${idx},30)">30dk</button>
+        <button type="button" class="btn btn-outline-secondary" onclick="setDur(${idx},45)">45dk</button>
+        <button type="button" class="btn btn-outline-secondary" onclick="setDur(${idx},60)">1s</button>
+        <button type="button" class="btn btn-outline-secondary" onclick="setDur(${idx},90)">1.5s</button>
+      </div>
+    </td>
+    <td class="text-center">
+      <input class="form-check-input" type="checkbox" name="kardiyo_${idx}" id="kardiyo_${idx}"
+             style="width:1.3em;height:1.3em" onchange="checkRowConflict(${idx})">
+    </td>
+    <td><input type="text" name="notes_${idx}" class="form-control form-control-sm" placeholder="..."></td>
+    <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(${idx})">
+      <i class="fa-solid fa-times"></i></button></td>`;
+  tbody.appendChild(tr);
+  document.getElementById('rowCount').value = rowIndex;
+}
+
+function removeRow(idx) {
+  document.getElementById(`row_${idx}`)?.remove();
+  delete conflictState[idx];
+  updateSubmitBtn();
+}
+
+function setDur(idx, min) {
+  const s = document.getElementById(`start_${idx}`);
+  if (!s?.value) return;
+  const [h, m] = s.value.split(':').map(Number);
+  const t = h*60+m+min;
+  document.getElementById(`end_${idx}`).value =
+    String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+  checkRowConflict(idx);
+}
+
+function autoEnd(idx) {
+  if (!document.getElementById(`end_${idx}`)?.value) setDur(idx, 60);
+}
+
+function editDuration(min) {
+  const s = document.getElementById('editStart');
+  if (!s?.value) return;
+  const [h,m] = s.value.split(':').map(Number);
+  const t = h*60+m+min;
+  document.getElementById('editEnd').value =
+    String(Math.floor(t/60)%24).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+}
+
+const conflictState = {};
+
+async function checkRowConflict(idx) {
+  const ptEl  = document.getElementById('ptSelectM');
+  const dateEl  = document.querySelector(`[name="date_${idx}"]`);
+  const startEl = document.getElementById(`start_${idx}`);
+  const endEl   = document.getElementById(`end_${idx}`);
+  const kEl     = document.getElementById(`kardiyo_${idx}`);
+  if (!ptEl||!dateEl||!startEl||!endEl) return;
+  const [ptId, d, s, e] = [ptEl.value, dateEl.value, startEl.value, endEl.value];
+  if (!ptId||!d||!s||!e) return;
+  const params = new URLSearchParams({
+    pt_id: ptId, date: d, start: s, end: e,
+    session_type: kEl?.checked ? 'kardiyo' : 'normal'
+  });
+  if (EXCLUDE_ID) params.append('exclude', EXCLUDE_ID);
+  try {
+    const res  = await fetch('/api/slot-kontrol?' + params);
+    const data = await res.json();
+    conflictState[idx] = !data.ok;
+    const tr = document.getElementById(`row_${idx}`);
+    if (tr) {
+      tr.classList.toggle('table-danger', !data.ok);
+      tr.querySelector('.conflict-badge')?.remove();
+      if (!data.ok) {
+        const badge = document.createElement('small');
+        badge.className = 'conflict-badge text-danger d-block';
+        badge.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${data.message}`;
+        startEl.parentNode.appendChild(badge);
+      }
+    }
+    updateSubmitBtn();
+  } catch(e) {}
+}
+
+function updateSubmitBtn() {
+  const btn = document.getElementById('submitBtnM');
+  if (btn) btn.disabled = Object.values(conflictState).some(Boolean);
+}
+
+/* ── Init ─────────────────────────────────────────────────────── */
+document.addEventListener('DOMContentLoaded', function() {
+  if (ACTION === 'add') {
+    addRow();
+
+    // PT değişince: çakışmaları yeniden kontrol et + meşguliyet panelini güncelle
+    document.getElementById('ptSelectW')?.addEventListener('change', function() {
+      loadPtOverview(this.value);
+      checkAllDays();
+    });
+
+    // Başlangıç tarihi değişince: çakışmaları yeniden kontrol et
+    document.getElementById('startDateW')?.addEventListener('change', function() {
+      checkAllDays();
+    });
+
+    // Sayfa ilk açıldığında PT panelini yükle
+    const initPt = document.getElementById('ptSelectW')?.value;
+    if (initPt) loadPtOverview(initPt);
+
+    if (PREFILL_MEMBER) loadMemberSchedule(PREFILL_MEMBER);
+  }
+
+  document.getElementById('ptSelectM')?.addEventListener('change', function() {
+    document.querySelectorAll('#rowsBody tr').forEach(tr => {
+      checkRowConflict(parseInt(tr.id.replace('row_','')));
+    });
+  });
+});
+</script>
+{% endblock %}

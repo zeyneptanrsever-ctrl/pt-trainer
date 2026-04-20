@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Ders Paketleri — PT Yönetim{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="fw-bold mb-0">
+    <i class="fa-solid fa-layer-group me-2 text-primary"></i>Ders Paketleri
+  </h4>
+  <a href="{{ url_for('package_create') }}" class="btn btn-primary btn-sm">
+    <i class="fa-solid fa-plus me-1"></i>Yeni Paket
+  </a>
+</div>
+
+{% if packages %}
+<div class="row g-3">
+  {% for pkg in packages %}
+  {% set used = pkg.used_count %}
+  {% set pct  = (used / pkg.total_sessions * 100)|int if pkg.total_sessions > 0 else 0 %}
+  <div class="col-md-6 col-lg-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <div>
+            <h6 class="fw-bold mb-0">{{ pkg.member.full_name }}</h6>
+            <small class="text-muted">{{ pkg.pt.full_name }}</small>
+          </div>
+          {% if pkg.remaining_count == 0 %}
+            <span class="badge bg-danger">Bitti</span>
+          {% elif pkg.remaining_count <= 2 %}
+            <span class="badge bg-warning text-dark">{{ pkg.remaining_count }} kaldı</span>
+          {% else %}
+            <span class="badge bg-success">{{ pkg.remaining_count }} kaldı</span>
+          {% endif %}
+        </div>
+
+        <div class="small text-muted mb-2">
+          <i class="fa-solid fa-calendar-days me-1"></i>
+          {{ pkg.day_name }} — {{ pkg.session_time.strftime('%H:%M') }}
+          &nbsp;|&nbsp;
+          <i class="fa-solid fa-clock me-1"></i>{{ pkg.duration_min }} dk
+        </div>
+
+        <div class="progress mb-1" style="height:6px">
+          <div class="progress-bar {% if pct >= 90 %}bg-danger{% elif pct >= 60 %}bg-warning{% else %}bg-success{% endif %}"
+               style="width:{{ pct }}%"></div>
+        </div>
+        <div class="d-flex justify-content-between small text-muted">
+          <span>{{ used }} kullanıldı</span>
+          <span>{{ pkg.total_sessions }} toplam</span>
+        </div>
+      </div>
+      <div class="card-footer bg-white border-top d-flex gap-2">
+        <a href="{{ url_for('package_detail', pid=pkg.id) }}" class="btn btn-sm btn-outline-primary flex-grow-1">
+          <i class="fa-solid fa-eye me-1"></i>Detay
+        </a>
+        <form method="POST" action="{{ url_for('package_delete', pid=pkg.id) }}"
+              onsubmit="return confirm('Paketi pasif yapmak istediğinize emin misiniz?')">
+          <button class="btn btn-sm btn-outline-danger">
+            <i class="fa-solid fa-trash"></i>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="text-center py-5 text-muted">
+  <i class="fa-solid fa-layer-group fa-3x mb-3"></i>
+  <p>Henüz paket oluşturulmamış.</p>
+  <a href="{{ url_for('package_create') }}" class="btn btn-primary">
+    <i class="fa-solid fa-plus me-1"></i>İlk Paketi Oluştur
+  </a>
+</div>
+{% endif %}
+{% endblock %}

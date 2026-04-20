@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}Üyeler — PT Yönetim{% endblock %}
+
+{% block head %}
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css">
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="fw-bold mb-0"><i class="fa-solid fa-users me-2 text-primary"></i>Üyeler</h4>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('members', inactive=1 if not show_inactive else 0) }}"
+       class="btn btn-outline-secondary btn-sm">
+      {% if show_inactive %}
+        <i class="fa-solid fa-eye me-1"></i>Yalnız Aktif
+      {% else %}
+        <i class="fa-solid fa-eye-slash me-1"></i>Pasif Dahil
+      {% endif %}
+    </a>
+    <a href="{{ url_for('member_add') }}" class="btn btn-success btn-sm">
+      <i class="fa-solid fa-user-plus me-1"></i>Üye Ekle
+    </a>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table id="membersTable" class="table table-hover mb-0">
+        <thead class="table-light">
+          <tr>
+            <th>Ad Soyad</th>
+            <th>Telefon</th>
+            <th>Başlangıç</th>
+            <th>Anlaşılan</th>
+            <th>Üyelik Bitiş</th>
+            <th>Durum</th>
+            <th class="text-end">İşlemler</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for m in members %}
+          <tr>
+            <td class="fw-semibold">{{ m.full_name }}</td>
+            <td>{{ m.phone or '—' }}</td>
+            <td>{{ m.membership_start.strftime('%d.%m.%Y') if m.membership_start else '—' }}</td>
+            <td class="text-center">
+              {% if m.agreed_sessions %}
+                <span class="badge bg-light text-dark border">{{ m.agreed_sessions }} ders</span>
+              {% else %}—{% endif %}
+            </td>
+            <td>
+              {% if m.membership_end %}
+                {% if m.membership_end < today %}
+                  <span class="text-danger">{{ m.membership_end.strftime('%d.%m.%Y') }}</span>
+                {% elif (m.membership_end - today).days <= 14 %}
+                  <span class="text-warning fw-semibold">{{ m.membership_end.strftime('%d.%m.%Y') }}
+                    <small>({{ (m.membership_end - today).days }}g)</small>
+                  </span>
+                {% else %}
+                  {{ m.membership_end.strftime('%d.%m.%Y') }}
+                {% endif %}
+              {% else %}—{% endif %}
+            </td>
+            <td>
+              {% if m.is_active %}
+                <span class="badge bg-success">Aktif</span>
+              {% else %}
+                <span class="badge bg-secondary">Pasif</span>
+              {% endif %}
+            </td>
+            <td class="text-end">
+              <div class="btn-group btn-group-sm">
+                <a href="{{ url_for('session_add') }}?member_id={{ m.id }}"
+                   class="btn btn-outline-success" title="Seans Ekle">
+                  <i class="fa-solid fa-calendar-plus"></i>
+                </a>
+                <a href="{{ url_for('member_edit', mid=m.id) }}"
+                   class="btn btn-outline-primary" title="Düzenle">
+                  <i class="fa-solid fa-pen"></i>
+                </a>
+                <form method="POST" action="{{ url_for('member_delete', mid=m.id) }}"
+                      onsubmit="return confirm('{{ m.full_name }} pasif yapılsın mı?')">
+                  <button type="submit" class="btn btn-outline-danger rounded-0 rounded-end" title="Pasif Yap">
+                    <i class="fa-solid fa-user-xmark"></i>
+                  </button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.8/js/dataTables.bootstrap5.min.js"></script>
+<script>
+  const today = new Date();
+  $(document).ready(function () {
+    $('#membersTable').DataTable({
+      language: {
+        url: 'https://cdn.datatables.net/plug-ins/1.13.8/i18n/tr.json'
+      },
+      order: [[0, 'asc']],
+      pageLength: 25
+    });
+  });
+</script>
+{% endblock %}

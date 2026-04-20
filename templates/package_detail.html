@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}{{ pkg.member.full_name }} Paketi — PT Yönetim{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <a href="{{ url_for('packages') }}" class="btn btn-outline-secondary btn-sm me-3">
+    <i class="fa-solid fa-arrow-left"></i>
+  </a>
+  <h4 class="fw-bold mb-0">
+    <i class="fa-solid fa-layer-group me-2 text-primary"></i>
+    {{ pkg.member.full_name }} — Ders Paketi
+  </h4>
+</div>
+
+<!-- Package Header -->
+<div class="row g-3 mb-4">
+  <div class="col-md-8">
+    <div class="card border-0 shadow-sm">
+      <div class="card-body">
+        <div class="row g-3">
+          <div class="col-6 col-md-3 text-center">
+            <div class="text-muted small">PT</div>
+            <div class="fw-semibold">{{ pkg.pt.full_name }}</div>
+          </div>
+          <div class="col-6 col-md-3 text-center">
+            <div class="text-muted small">Gün & Saat</div>
+            <div class="fw-semibold">{{ pkg.day_name }}, {{ pkg.session_time.strftime('%H:%M') }}</div>
+          </div>
+          <div class="col-6 col-md-3 text-center">
+            <div class="text-muted small">Başlangıç</div>
+            <div class="fw-semibold">{{ pkg.start_date.strftime('%d.%m.%Y') }}</div>
+          </div>
+          <div class="col-6 col-md-3 text-center">
+            <div class="text-muted small">Süre</div>
+            <div class="fw-semibold">{{ pkg.duration_min }} dk</div>
+          </div>
+        </div>
+        {% if pkg.notes %}
+        <div class="mt-2 text-muted small"><i class="fa-solid fa-note-sticky me-1"></i>{{ pkg.notes }}</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-md-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body text-center d-flex flex-column justify-content-center">
+        {% set used = pkg.used_count %}
+        {% set total = pkg.total_sessions %}
+        {% set pct = (used / total * 100)|int if total > 0 else 0 %}
+        <div class="fs-2 fw-bold {% if pkg.remaining_count == 0 %}text-danger{% elif pkg.remaining_count <= 2 %}text-warning{% else %}text-success{% endif %}">
+          {{ pkg.remaining_count }}
+          <small class="fs-6 text-muted fw-normal">/ {{ total }} kalan</small>
+        </div>
+        <div class="progress mt-2" style="height:8px">
+          <div class="progress-bar {% if pct >= 90 %}bg-danger{% elif pct >= 60 %}bg-warning{% else %}bg-success{% endif %}"
+               style="width:{{ pct }}%"></div>
+        </div>
+        <div class="text-muted small mt-1">{{ used }} ders kullanıldı</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Sessions Table -->
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white border-bottom py-3 d-flex justify-content-between align-items-center">
+    <h6 class="mb-0 fw-bold"><i class="fa-solid fa-list-check me-2 text-primary"></i>Seanslar</h6>
+    <span class="text-muted small">{{ sessions|length }} seans</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover mb-0 align-middle">
+        <thead class="table-light">
+          <tr>
+            <th style="width:50px">#</th>
+            <th>Tarih</th>
+            <th>Gün</th>
+            <th>Saat</th>
+            <th>Durum</th>
+            <th class="text-end">İşlemler</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in sessions %}
+          <tr class="{% if s.status == 'cancelled' %}table-secondary{% elif s.status == 'completed' %}table-success{% endif %}">
+            <td class="text-muted fw-semibold">{{ s.session_number or loop.index }}</td>
+            <td class="fw-semibold">{{ s.date.strftime('%d.%m.%Y') }}</td>
+            <td class="text-muted">{{ ['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'][s.date.weekday()] }}</td>
+            <td>{{ s.start_time.strftime('%H:%M') }} – {{ s.end_time.strftime('%H:%M') }}</td>
+            <td>
+              {% if s.status == 'scheduled' %}
+                <span class="badge bg-primary">Planlandı</span>
+              {% elif s.status == 'completed' %}
+                <span class="badge bg-success"><i class="fa-solid fa-check me-1"></i>Tamamlandı</span>
+              {% elif s.status == 'cancelled' %}
+                {% if s.burns_credit %}
+                  <span class="badge bg-danger"><i class="fa-solid fa-fire me-1"></i>İptal — Hak Yandı</span>
+                {% else %}
+                  <span class="badge bg-secondary"><i class="fa-solid fa-shield me-1"></i>İptal — Hak Korundu</span>
+                {% endif %}
+              {% endif %}
+            </td>
+            <td class="text-end">
+              {% if s.status == 'scheduled' %}
+              <div class="d-flex gap-1 justify-content-end">
+                <!-- Tamamlandı -->
+                <form method="POST" action="{{ url_for('session_status', sid=s.id) }}">
+                  <input type="hidden" name="status" value="completed">
+                  <button class="btn btn-sm btn-outline-success" title="Tamamlandı olarak işaretle">
+                    <i class="fa-solid fa-check"></i>
+                  </button>
+                </form>
+                <!-- İptal seçimli -->
+                <button class="btn btn-sm btn-outline-danger"
+                        onclick="showCancelModal({{ s.id }}, '{{ s.date.strftime('%d.%m.%Y') }}', {{ loop.index }})"
+                        title="İptal et">
+                  <i class="fa-solid fa-ban"></i>
+                </button>
+              </div>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Cancel Modal -->
+<div class="modal fade" id="cancelModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow">
+      <div class="modal-header border-0">
+        <h5 class="modal-title fw-bold">
+          <i class="fa-solid fa-ban text-danger me-2"></i>Seans İptal
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body pt-0">
+        <p id="cancelDesc" class="mb-3"></p>
+        <div class="row g-2">
+          <div class="col-6">
+            <div class="card border-danger h-100" style="cursor:pointer" onclick="submitCancel(1)">
+              <div class="card-body text-center p-3">
+                <i class="fa-solid fa-fire fa-2x text-danger mb-2"></i>
+                <div class="fw-bold text-danger">Hakkı Yak</div>
+                <small class="text-muted">Ders sayısı 1 azalır</small>
+              </div>
+            </div>
+          </div>
+          <div class="col-6">
+            <div class="card border-secondary h-100" style="cursor:pointer" onclick="submitCancel(0)">
+              <div class="card-body text-center p-3">
+                <i class="fa-solid fa-shield fa-2x text-secondary mb-2"></i>
+                <div class="fw-bold">Hakkı Koru</div>
+                <small class="text-muted">Paket sonuna eklenir</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">Vazgeç</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden cancel forms -->
+<form id="cancelFormBurn" method="POST" style="display:none">
+  <input type="hidden" name="burn" value="1">
+</form>
+<form id="cancelFormKeep" method="POST" style="display:none">
+  <input type="hidden" name="burn" value="0">
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let cancelSessionId = null;
+
+function showCancelModal(sid, dateStr, num) {
+  cancelSessionId = sid;
+  document.getElementById('cancelDesc').textContent =
+    `${num}. ders (${dateStr}) iptal edilecek. Ne yapmak istiyorsunuz?`;
+  new bootstrap.Modal(document.getElementById('cancelModal')).show();
+}
+
+function submitCancel(burn) {
+  if (!cancelSessionId) return;
+  const url = `/seans/${cancelSessionId}/iptal`;
+  const form = burn ? document.getElementById('cancelFormBurn')
+                    : document.getElementById('cancelFormKeep');
+  form.action = url;
+  form.submit();
+}
+</script>
+{% endblock %}
