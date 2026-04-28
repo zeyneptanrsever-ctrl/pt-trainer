@@ -1,15 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Anasayfa — PT Yönetim{% endblock %}
+{% block title %}Anasayfa — Replog System{% endblock %}
 {% block content %}
 
 <div class="d-flex justify-content-between align-items-center mb-4">
   <div>
-    <h4 class="fw-bold mb-0">Hoş geldiniz, {{ current_user.full_name }}</h4>
+    <h4 class="fw-bold mb-0">
+      {% if current_user.is_admin %}
+        Hoş geldiniz, Süper Admin
+      {% else %}
+        Hoş geldiniz, {{ current_user.full_name }}
+      {% endif %}
+    </h4>
     <p class="text-muted mb-0">{{ today.strftime('%d %B %Y, %A') }}</p>
   </div>
+  {% if current_user.is_manager %}
   <a href="{{ url_for('session_add') }}" class="btn btn-success">
     <i class="fa-solid fa-plus me-1"></i>Yeni Seans
   </a>
+  {% endif %}
 </div>
 
 <!-- Stats -->
@@ -103,6 +111,12 @@
                 </td>
                 <td>
                   {{ s.member.full_name }}
+                  {% set prog = session_seqs.get(s.id) %}
+                  {% if prog and prog[1] and s.session_type != 'kardiyo' %}
+                    <span class="badge bg-primary ms-1" title="Ders {{ prog[0] }} / {{ prog[1] }}">
+                      {{ prog[0] }}/{{ prog[1] }}
+                    </span>
+                  {% endif %}
                   {% if s.session_type == 'kardiyo' %}
                     <span class="badge bg-warning text-dark ms-1">
                       <i class="fa-solid fa-person-running me-1"></i>Kardiyo
@@ -114,6 +128,7 @@
                   <span class="badge" style="background:{{ s.status_color }}">{{ s.status_label }}</span>
                 </td>
                 <td class="text-end">
+                  {% if current_user.is_manager %}
                   <div class="btn-group btn-group-sm">
                     <a href="{{ url_for('session_edit', sid=s.id) }}" class="btn btn-outline-primary">
                       <i class="fa-solid fa-pen"></i>
@@ -125,8 +140,13 @@
                         <i class="fa-solid fa-check"></i>
                       </button>
                     </form>
+                    <button type="button" class="btn btn-outline-danger" title="İptal"
+                            onclick="showCancelModal({{ s.id }}, '{{ s.member.full_name }}')">
+                      <i class="fa-solid fa-ban"></i>
+                    </button>
                     {% endif %}
                   </div>
+                  {% endif %}
                 </td>
               </tr>
               {% endfor %}
@@ -152,12 +172,14 @@
       </div>
       <div class="card-body">
         <div class="d-grid gap-2">
+          {% if current_user.is_manager %}
           <a href="{{ url_for('session_add') }}" class="btn btn-success">
             <i class="fa-solid fa-plus me-2"></i>Seans Ekle
           </a>
           <a href="{{ url_for('member_add') }}" class="btn btn-primary">
             <i class="fa-solid fa-user-plus me-2"></i>Üye Ekle
           </a>
+          {% endif %}
           <a href="{{ url_for('calendar') }}" class="btn btn-outline-secondary">
             <i class="fa-solid fa-calendar-days me-2"></i>Takvimi Görüntüle
           </a>
@@ -186,4 +208,47 @@
   </div>
 </div>
 
+<!-- İptal Modal -->
+<div class="modal fade" id="cancelModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header border-0 pb-0">
+        <h6 class="modal-title fw-bold"><i class="fa-solid fa-ban me-2 text-danger"></i>Seans İptal</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body pt-2">
+        <div class="alert alert-warning py-2 px-3 small mb-0">
+          <strong id="cancelMemberName"></strong> seansı iptal edilecek.<br>Ders hakkı ne olsun?
+        </div>
+      </div>
+      <div class="modal-footer border-0 pt-2 flex-column gap-2">
+        <form id="cancelKeepForm" method="POST" class="w-100">
+          <input type="hidden" name="burn" value="0">
+          <button type="submit" class="btn btn-info text-white w-100">
+            <i class="fa-solid fa-rotate-right me-1"></i>Hakkı Koru
+          </button>
+        </form>
+        <form id="cancelBurnForm" method="POST" class="w-100">
+          <input type="hidden" name="burn" value="1">
+          <button type="submit" class="btn btn-danger w-100">
+            <i class="fa-solid fa-fire me-1"></i>Dersi Yak
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+function showCancelModal(sid, memberName) {
+  const url = '/seans/' + sid + '/iptal';
+  document.getElementById('cancelMemberName').textContent = memberName;
+  document.getElementById('cancelKeepForm').action = url;
+  document.getElementById('cancelBurnForm').action = url;
+  new bootstrap.Modal(document.getElementById('cancelModal')).show();
+}
+</script>
 {% endblock %}

@@ -1,5 +1,5 @@
 """
-PT Yönetim Sistemi - Trainer Management Application
+Replog System - Trainer Management Application
 Flask + SQLite/PostgreSQL + Bootstrap 5 + FullCalendar
 """
 from flask import (Flask, render_template, redirect, url_for, flash,
@@ -63,6 +63,26 @@ login_manager.login_message_category = 'warning'
 # ─── Models ───────────────────────────────────────────────────────────────────
 DAYS_TR = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar']
 
+# Her PT'ye id'sine göre deterministik renk — scheduled / completed / kardiyo
+_PT_PALETTE = [
+    ('#3b82f6', '#1d4ed8'),  # mavi
+    ('#10b981', '#047857'),  # yeşil
+    ('#8b5cf6', '#6d28d9'),  # mor
+    ('#f59e0b', '#b45309'),  # amber
+    ('#0ea5e9', '#0369a1'),  # sky
+    ('#ec4899', '#be185d'),  # pembe
+    ('#14b8a6', '#0f766e'),  # teal
+    ('#ef4444', '#b91c1c'),  # kırmızı
+]
+
+def pt_color(pt_id, status='scheduled', session_type='normal'):
+    if status == 'cancelled':
+        return '#94a3b8'
+    base, dark = _PT_PALETTE[(pt_id - 1) % len(_PT_PALETTE)]
+    if session_type == 'kardiyo':
+        return '#e67e22' if status == 'scheduled' else '#d35400'
+    return dark if status == 'completed' else base
+
 class User(UserMixin, db.Model):
     __tablename__ = 'users'
     id            = db.Column(db.Integer, primary_key=True)
@@ -88,6 +108,10 @@ class User(UserMixin, db.Model):
     @property
     def is_admin(self):
         return self.role == 'admin'
+
+    @property
+    def is_manager(self):
+        return self.role in ('admin', 'yonetici')
 
 
 class Member(db.Model):
@@ -233,6 +257,16 @@ def admin_required(f):
     @wraps(f)
     def decorated(*args, **kwargs):
         if not current_user.is_authenticated or not current_user.is_admin:
+            flash('Bu işlem için süper admin yetkisi gereklidir.', 'danger')
+            return redirect(url_for('dashboard'))
+        return f(*args, **kwargs)
+    return decorated
+
+
+def manager_required(f):
+    @wraps(f)
+    def decorated(*args, **kwargs):
+        if not current_user.is_authenticated or not current_user.is_manager:
             flash('Bu işlem için yönetici yetkisi gereklidir.', 'danger')
             return redirect(url_for('dashboard'))
         return f(*args, **kwargs)
@@ -289,21 +323,23 @@ def add_minutes(t, minutes):
 def generate_from_schedule(member_id, pt_id, start_date, total, day_schedules):
     """
     day_schedules: list of dicts {day_of_week, session_time, duration_min}
-    Returns (created_count, skipped_messages)
+    Returns (created_count, skipped_messages).
+    If ANY conflict is found, returns (0, skipped_messages) without adding anything.
     """
     day_schedules = sorted(day_schedules, key=lambda x: x['day_of_week'])
     week_monday   = start_date - timedelta(days=start_date.weekday())
-    created, skipped, week = 0, [], 0
 
-    while created < total and week < 500:
+    # --- Pass 1: collect all planned dates and check for conflicts ---
+    planned, skipped, needed, week = [], [], total, 0
+    while needed > 0 and week < 500:
         for sd in day_schedules:
-            if created >= total:
+            if needed <= 0:
                 break
             session_date = week_monday + timedelta(days=sd['day_of_week'])
             if session_date < start_date:
                 continue
-            s_time   = sd['session_time']
-            e_time   = add_minutes(s_time, sd['duration_min'])
+            s_time = sd['session_time']
+            e_time = add_minutes(s_time, sd['duration_min'])
             conflict = check_slot_conflict(pt_id, session_date, s_time, e_time)
             if conflict:
                 skipped.append(
@@ -311,16 +347,26 @@ def generate_from_schedule(member_id, pt_id, start_date, total, day_schedules):
                     f"({conflict.member.full_name} ile çakışıyor)"
                 )
             else:
-                db.session.add(Session(
-                    member_id=member_id, pt_id=pt_id,
-                    date=session_date, start_time=s_time, end_time=e_time,
-                    session_type='normal', created_by_id=current_user.id
-                ))
-                created += 1
+                planned.append((session_date, s_time, e_time))
+                needed -= 1
         week_monday += timedelta(days=7)
         week += 1
 
-    return created, skipped
+    if skipped:
+        return 0, skipped
+
+    # --- Pass 2: no conflicts — add all sessions ---
+    for session_date, s_time, e_time in planned:
+        db.session.add(Session(
+            member_id=member_id, pt_id=pt_id,
+            date=session_date, start_time=s_time, end_time=e_time,
+            session_type='normal', created_by_id=current_user.id
+        ))
+    return len(planned), []
+
+
+def capitalize_name(s):
+    return ' '.join(w[0].upper() + w[1:].lower() if w else '' for w in s.strip().split())
 
 
 def first_occurrence(start_date, day_of_week):
@@ -352,7 +398,6 @@ def login():
 @login_required
 def logout():
     logout_user()
-    flash('Çıkış yapıldı.', 'info')
     return redirect(url_for('login'))
 
 
@@ -363,7 +408,7 @@ def dashboard():
     today = date.today()
     # Today's sessions for this PT (or all for admin)
     q = Session.query.filter(Session.date == today, Session.status != 'cancelled')
-    if not current_user.is_admin:
+    if not current_user.is_manager:
         q = q.filter(Session.pt_id == current_user.id)
     today_sessions = q.order_by(Session.start_time).all()
 
@@ -375,15 +420,28 @@ def dashboard():
         Session.date.between(week_start, week_end),
         Session.status != 'cancelled'
     )
-    if not current_user.is_admin:
+    if not current_user.is_manager:
         wq = wq.filter(Session.pt_id == current_user.id)
     week_sessions = wq.count()
 
-    pt_list = User.query.filter_by(role='pt', is_active=True).all()
+    session_seqs = {}
+    for s in today_sessions:
+        seq = Session.query.filter(
+            Session.member_id    == s.member_id,
+            Session.status       != 'cancelled',
+            Session.session_type != 'kardiyo',
+            db.or_(
+                Session.date < s.date,
+                db.and_(Session.date == s.date, Session.start_time <= s.start_time)
+            )
+        ).count()
+        session_seqs[s.id] = (seq, s.member.agreed_sessions or 0)
+
+    pt_list = User.query.filter_by(is_active=True).filter(User.role.in_(['pt', 'yonetici'])).all() if current_user.is_manager else []
     return render_template('dashboard.html',
         today=today, today_sessions=today_sessions,
         total_members=total_members, week_sessions=week_sessions,
-        pt_list=pt_list, days_tr=DAYS_TR)
+        pt_list=pt_list, days_tr=DAYS_TR, session_seqs=session_seqs)
 
 
 # ─── Calendar API ─────────────────────────────────────────────────────────────
@@ -401,7 +459,7 @@ def api_sessions():
         return jsonify([])
 
     q = Session.query.filter(Session.date.between(start_date, end_date))
-    if not current_user.is_admin:
+    if not current_user.is_manager:
         q = q.filter(Session.pt_id == current_user.id)
     elif pt_filter:
         q = q.filter(Session.pt_id == int(pt_filter))
@@ -409,14 +467,26 @@ def api_sessions():
     events = []
     for s in q.all():
         kardiyo = s.session_type == 'kardiyo'
-        title   = ('🏃 ' if kardiyo else '') + s.member.full_name
+        seq = Session.query.filter(
+            Session.member_id    == s.member_id,
+            Session.status       != 'cancelled',
+            Session.session_type != 'kardiyo',
+            db.or_(
+                Session.date < s.date,
+                db.and_(Session.date == s.date, Session.start_time <= s.start_time)
+            )
+        ).count()
+        agreed  = 0 if kardiyo else (s.member.agreed_sessions or 0)
+        progress = f' ({seq}/{agreed})' if agreed else ''
+        title   = ('🏃 ' if kardiyo else '') + s.member.full_name + progress
+        color   = pt_color(s.pt_id, s.status, s.session_type)
         events.append({
             'id':              s.id,
             'title':           title,
             'start':           f"{s.date}T{s.start_time.strftime('%H:%M')}",
             'end':             f"{s.date}T{s.end_time.strftime('%H:%M')}",
-            'backgroundColor': s.status_color,
-            'borderColor':     s.status_color,
+            'backgroundColor': color,
+            'borderColor':     color,
             'textColor':       '#ffffff',
             'classNames':      ['ev-kardiyo'] if kardiyo else ['ev-normal'],
             'extendedProps': {
@@ -431,6 +501,8 @@ def api_sessions():
                 'package_id':     s.package_id,
                 'session_number': s.session_number,
                 'burns_credit':   s.burns_credit,
+                'session_seq':    seq,
+                'agreed_sessions': agreed,
             }
         })
     return jsonify(events)
@@ -446,30 +518,31 @@ def api_check_slot():
     exclude_id = request.args.get('exclude')
 
     try:
-        s_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+        s_date  = datetime.strptime(date_str, '%Y-%m-%d').date()
         s_start = parse_time(start_str)
         s_end   = parse_time(end_str)
     except (ValueError, AttributeError):
         return jsonify({'ok': False, 'message': 'Geçersiz tarih/saat.'})
 
-    s_type = request.args.get('session_type', 'normal')
-    exc    = int(exclude_id) if exclude_id else None
-    conflict = check_slot_conflict(pt_id, s_date, s_start, s_end, exc, session_type=s_type)
-    if conflict:
-        return jsonify({
-            'ok': False,
-            'message': f"Bu saatte {conflict.member.full_name} ile dolu seans mevcut "
-                       f"({conflict.start_time.strftime('%H:%M')}-{conflict.end_time.strftime('%H:%M')})."
-        })
+    s_type      = request.args.get('session_type', 'normal')
+    recur_weeks = int(request.args.get('recur_weeks', 1))
+    exc         = int(exclude_id) if exclude_id else None
 
-    # Müsaitlik kontrolü kardiyo seanslar için atlanır
+    for week in range(recur_weeks):
+        check_date = s_date + timedelta(days=7 * week)
+        conflict   = check_slot_conflict(pt_id, check_date, s_start, s_end, exc, session_type=s_type)
+        if conflict:
+            return jsonify({
+                'ok': False,
+                'message': (f"{check_date.strftime('%d.%m.%Y')} tarihinde "
+                            f"{conflict.member.full_name} ile dolu "
+                            f"({conflict.start_time.strftime('%H:%M')}-{conflict.end_time.strftime('%H:%M')})")
+            })
+
     if s_type != 'kardiyo':
         avails = Availability.query.filter_by(pt_id=pt_id, day_of_week=s_date.weekday()).all()
         if avails and not is_within_availability(pt_id, s_date, s_start, s_end):
-            return jsonify({
-                'ok': False,
-                'message': "Seçilen saat PT'nin müsaitlik saatleri dışında."
-            })
+            return jsonify({'ok': False, 'message': "Seçilen saat PT'nin müsaitlik saatleri dışında."})
 
     return jsonify({'ok': True})
 
@@ -518,9 +591,15 @@ def api_member_schedule(mid):
     member = db.session.get(Member, mid) or abort(404)
     scheds = MemberSchedule.query.filter_by(member_id=mid).order_by(
         MemberSchedule.day_of_week).all()
+    scheduled_count = Session.query.filter(
+        Session.member_id    == mid,
+        Session.status       != 'cancelled',
+        Session.session_type != 'kardiyo'
+    ).count()
     return jsonify({
-        'membership_start': member.membership_start.strftime('%Y-%m-%d') if member.membership_start else '',
-        'agreed_sessions':  member.agreed_sessions or 0,
+        'membership_start':  member.membership_start.strftime('%Y-%m-%d') if member.membership_start else '',
+        'agreed_sessions':   member.agreed_sessions or 0,
+        'scheduled_count':   scheduled_count,
         'schedule': [
             {'day_of_week':  s.day_of_week,
              'session_time': s.session_time.strftime('%H:%M'),
@@ -534,15 +613,17 @@ def api_member_schedule(mid):
 @app.route('/takvim')
 @login_required
 def calendar():
-    pt_list = User.query.filter_by(role='pt', is_active=True).all() if current_user.is_admin else []
-    return render_template('calendar.html', pt_list=pt_list)
+    pt_list = User.query.filter_by(is_active=True).filter(User.role.in_(['pt', 'yonetici'])).all() if current_user.is_manager else []
+    pt_colors_map = {p.id: pt_color(p.id) for p in pt_list}
+    return render_template('calendar.html', pt_list=pt_list, pt_colors_map=pt_colors_map)
 
 
 # ─── Sessions (CRUD) ──────────────────────────────────────────────────────────
 @app.route('/seans/ekle', methods=['GET', 'POST'])
 @login_required
+@manager_required
 def session_add():
-    pt_list = User.query.filter_by(role='pt', is_active=True).all()
+    pt_list = User.query.filter_by(is_active=True).filter(User.role.in_(['pt', 'yonetici'])).all()
     members = Member.query.filter_by(is_active=True).order_by(Member.last_name).all()
 
     if request.method == 'POST':
@@ -591,18 +672,49 @@ def session_add():
                     duration_min=sd['duration_min']
                 ))
 
+            # start_date'ten itibaren planlı normal seansları sil, yeniden üret
+            deleted = Session.query.filter(
+                Session.member_id    == member_id,
+                Session.pt_id        == pt_id,
+                Session.status       == 'scheduled',
+                Session.session_type != 'kardiyo',
+                Session.date         >= start_date
+            ).delete()
+
+            # Geçmişteki tamamlanmış/yakılmış seanslar kredi kullanmış sayılır
+            past_used = Session.query.filter(
+                Session.member_id    == member_id,
+                Session.pt_id        == pt_id,
+                Session.status       != 'cancelled',
+                Session.session_type != 'kardiyo',
+                Session.date         < start_date
+            ).count()
+
+            to_generate = max(0, total - past_used)
+
+            if to_generate == 0:
+                db.session.commit()
+                flash('Geçmişteki tüm dersler tamamlanmış, eklenecek ders kalmadı.', 'info')
+                return redirect(url_for('calendar'))
+
             created, skipped = generate_from_schedule(
-                member_id, pt_id, start_date, total, day_schedules)
+                member_id, pt_id, start_date, to_generate, day_schedules)
             db.session.commit()
 
             if skipped:
-                flash(f"{created} seans oluşturuldu. "
-                      f"{len(skipped)} tarih atlandı: " + " | ".join(skipped[:3])
-                      + (" …" if len(skipped) > 3 else ""), 'warning')
-            elif created == 0:
-                flash('Hiç seans oluşturulamadı. Tarih veya çakışma kontrolü yapın.', 'danger')
-            else:
-                flash(f"{created} seans başarıyla takvime eklendi.", 'success')
+                db.session.rollback()
+                conflict_detail = "; ".join(skipped[:5])
+                suffix = f" (+{len(skipped)-5} daha)" if len(skipped) > 5 else ""
+                flash(f"Çakışma nedeniyle hiçbir seans eklenmedi. "
+                      f"{len(skipped)} çakışan tarih: {conflict_detail}{suffix}.", 'danger')
+                return redirect(url_for('session_add'))
+
+            db.session.commit()
+            msg_parts = []
+            if deleted:
+                msg_parts.append(f"{deleted} eski seans kaldırıldı")
+            msg_parts.append(f"{created} seans takvime eklendi")
+            flash(", ".join(msg_parts) + ".", 'success')
             return redirect(url_for('calendar'))
 
         # ── Manuel (tek tek satır) Modu ───────────────────────────
@@ -693,12 +805,13 @@ def session_add():
 
 @app.route('/seans/<int:sid>/duzenle', methods=['GET', 'POST'])
 @login_required
+@manager_required
 def session_edit(sid):
     sess = db.session.get(Session, sid) or abort(404)
-    if not current_user.is_admin and sess.pt_id != current_user.id:
+    if not current_user.is_manager and sess.pt_id != current_user.id:
         abort(403)
 
-    pt_list = User.query.filter_by(role='pt', is_active=True).all()
+    pt_list = User.query.filter_by(is_active=True).filter(User.role.in_(['pt', 'yonetici'])).all()
     members = Member.query.filter_by(is_active=True).order_by(Member.last_name).all()
 
     if request.method == 'POST':
@@ -740,9 +853,10 @@ def session_edit(sid):
 
 @app.route('/seans/<int:sid>/sil', methods=['POST'])
 @login_required
+@manager_required
 def session_delete(sid):
     sess = db.session.get(Session, sid) or abort(404)
-    if not current_user.is_admin and sess.pt_id != current_user.id:
+    if not current_user.is_manager and sess.pt_id != current_user.id:
         abort(403)
     db.session.delete(sess)
     db.session.commit()
@@ -752,9 +866,10 @@ def session_delete(sid):
 
 @app.route('/seans/<int:sid>/durum', methods=['POST'])
 @login_required
+@manager_required
 def session_status(sid):
     sess = db.session.get(Session, sid) or abort(404)
-    if not current_user.is_admin and sess.pt_id != current_user.id:
+    if not current_user.is_manager and sess.pt_id != current_user.id:
         abort(403)
     new_status = request.form.get('status')
     if new_status in ('scheduled', 'completed', 'cancelled'):
@@ -766,6 +881,7 @@ def session_status(sid):
 # ─── Members ──────────────────────────────────────────────────────────────────
 @app.route('/uyeler')
 @login_required
+@manager_required
 def members():
     show_inactive = request.args.get('inactive') == '1'
     q = Member.query
@@ -778,6 +894,7 @@ def members():
 
 @app.route('/uye/ekle', methods=['GET', 'POST'])
 @login_required
+@manager_required
 def member_add():
     if request.method == 'POST':
         ms = request.form.get('membership_start', '').strip()
@@ -789,8 +906,8 @@ def member_add():
             flash('Anlaşılan ders sayısı zorunludur (en az 1).', 'danger')
             return render_template('member_form.html', action='add', member=None)
         m = Member(
-            first_name       = request.form['first_name'].strip(),
-            last_name        = request.form['last_name'].strip(),
+            first_name       = capitalize_name(request.form['first_name']),
+            last_name        = capitalize_name(request.form['last_name']),
             phone            = request.form.get('phone', '').strip() or None,
             email            = request.form.get('email', '').strip() or None,
             notes            = request.form.get('notes', '').strip() or None,
@@ -812,6 +929,7 @@ def member_add():
 
 @app.route('/uye/<int:mid>/duzenle', methods=['GET', 'POST'])
 @login_required
+@manager_required
 def member_edit(mid):
     m = db.session.get(Member, mid) or abort(404)
     if request.method == 'POST':
@@ -823,8 +941,8 @@ def member_edit(mid):
         if not agreed or not agreed.isdigit() or int(agreed) < 1:
             flash('Anlaşılan ders sayısı zorunludur (en az 1).', 'danger')
             return render_template('member_form.html', action='edit', member=m)
-        m.first_name       = request.form['first_name'].strip()
-        m.last_name        = request.form['last_name'].strip()
+        m.first_name       = capitalize_name(request.form['first_name'])
+        m.last_name        = capitalize_name(request.form['last_name'])
         m.phone            = request.form.get('phone', '').strip() or None
         m.email            = request.form.get('email', '').strip() or None
         m.notes            = request.form.get('notes', '').strip() or None
@@ -843,12 +961,24 @@ def member_edit(mid):
 
 @app.route('/uye/<int:mid>/sil', methods=['POST'])
 @login_required
+@manager_required
 def member_delete(mid):
     m = db.session.get(Member, mid) or abort(404)
-    # Soft delete: just deactivate
     m.is_active = False
     db.session.commit()
     flash(f'{m.full_name} pasif yapıldı.', 'info')
+    return redirect(url_for('members'))
+
+
+@app.route('/uye/<int:mid>/kalici-sil', methods=['POST'])
+@login_required
+@manager_required
+def member_hard_delete(mid):
+    m = db.session.get(Member, mid) or abort(404)
+    name = m.full_name
+    db.session.delete(m)
+    db.session.commit()
+    flash(f'{name} ve tüm seansları kalıcı olarak silindi.', 'success')
     return redirect(url_for('members'))
 
 
@@ -890,7 +1020,7 @@ def availability():
     for a in avails:
         grouped[a.day_of_week].append(a)
 
-    pt_list = User.query.filter_by(role='pt', is_active=True).all() if current_user.is_admin else []
+    pt_list = User.query.filter_by(is_active=True).filter(User.role.in_(['pt', 'yonetici'])).all() if current_user.is_manager else []
     return render_template('availability.html', pt=pt, grouped=grouped,
                            days_tr=DAYS_TR, pt_list=pt_list)
 
@@ -898,7 +1028,7 @@ def availability():
 # ─── Admin: User Management ───────────────────────────────────────────────────
 @app.route('/admin/kullanicilar')
 @login_required
-@admin_required
+@manager_required
 def admin_users():
     users = User.query.order_by(User.role.desc(), User.full_name).all()
     return render_template('admin/users.html', users=users)
@@ -906,18 +1036,22 @@ def admin_users():
 
 @app.route('/admin/kullanici/ekle', methods=['GET', 'POST'])
 @login_required
-@admin_required
+@manager_required
 def admin_user_add():
     if request.method == 'POST':
         username = request.form['username'].strip()
         if User.query.filter_by(username=username).first():
             flash('Bu kullanıcı adı zaten kullanılıyor.', 'danger')
         else:
+            role = request.form.get('role', 'pt')
+            if role == 'admin' and not current_user.is_admin:
+                role = 'yonetici'
+            first = capitalize_name(request.form.get('first_name', ''))
+            last  = capitalize_name(request.form.get('last_name', ''))
             u = User(
                 username  = username,
-                full_name = request.form['full_name'].strip(),
-                email     = request.form.get('email', '').strip() or None,
-                role      = request.form.get('role', 'pt'),
+                full_name = f"{first} {last}".strip(),
+                role      = role,
                 is_active = True,
             )
             u.set_password(request.form['password'])
@@ -930,19 +1064,26 @@ def admin_user_add():
 
 @app.route('/admin/kullanici/<int:uid>/duzenle', methods=['GET', 'POST'])
 @login_required
-@admin_required
+@manager_required
 def admin_user_edit(uid):
     u = db.session.get(User, uid) or abort(404)
+    if not current_user.is_admin and u.role == 'admin':
+        flash('Admin hesaplarını düzenlemek için süper admin yetkisi gereklidir.', 'danger')
+        return redirect(url_for('admin_users'))
     if request.method == 'POST':
         new_username = request.form['username'].strip()
         existing = User.query.filter_by(username=new_username).first()
         if existing and existing.id != uid:
             flash('Bu kullanıcı adı zaten kullanılıyor.', 'danger')
         else:
+            role = request.form.get('role', 'pt')
+            if role == 'admin' and not current_user.is_admin:
+                role = 'yonetici'
+            first = capitalize_name(request.form.get('first_name', ''))
+            last  = capitalize_name(request.form.get('last_name', ''))
             u.username  = new_username
-            u.full_name = request.form['full_name'].strip()
-            u.email     = request.form.get('email', '').strip() or None
-            u.role      = request.form.get('role', 'pt')
+            u.full_name = f"{first} {last}".strip()
+            u.role      = role
             u.is_active = 'is_active' in request.form
             new_pw = request.form.get('password', '').strip()
             if new_pw:
@@ -955,11 +1096,14 @@ def admin_user_edit(uid):
 
 @app.route('/admin/kullanici/<int:uid>/sil', methods=['POST'])
 @login_required
-@admin_required
+@manager_required
 def admin_user_delete(uid):
     u = db.session.get(User, uid) or abort(404)
     if u.id == current_user.id:
         flash('Kendi hesabınızı silemezsiniz.', 'danger')
+        return redirect(url_for('admin_users'))
+    if not current_user.is_admin and u.role == 'admin':
+        flash('Admin hesaplarını devre dışı bırakmak için süper admin yetkisi gereklidir.', 'danger')
         return redirect(url_for('admin_users'))
     u.is_active = False
     db.session.commit()
@@ -967,12 +1111,40 @@ def admin_user_delete(uid):
     return redirect(url_for('admin_users'))
 
 
+@app.route('/admin/kullanici/<int:uid>/kalici-sil', methods=['POST'])
+@login_required
+@manager_required
+def admin_user_hard_delete(uid):
+    u = db.session.get(User, uid) or abort(404)
+    if u.id == current_user.id:
+        flash('Kendi hesabınızı silemezsiniz.', 'danger')
+        return redirect(url_for('admin_users'))
+    if not current_user.is_admin and u.role == 'admin':
+        flash('Admin hesaplarını silmek için süper admin yetkisi gereklidir.', 'danger')
+        return redirect(url_for('admin_users'))
+    session_count = Session.query.filter_by(pt_id=uid).count()
+    if session_count and not current_user.is_admin:
+        flash(f'{u.full_name} kullanıcısı silinemez — {session_count} seansı mevcut. '
+              f'Bunun yerine devre dışı bırakabilirsiniz.', 'danger')
+        return redirect(url_for('admin_users'))
+    name = u.full_name
+    # Bağlı kayıtları temizle
+    MemberSchedule.query.filter_by(pt_id=uid).delete()
+    SessionPackage.query.filter_by(pt_id=uid).delete()
+    Session.query.filter_by(pt_id=uid).delete()
+    db.session.delete(u)
+    db.session.commit()
+    flash(f'{name} kalıcı olarak silindi.', 'success')
+    return redirect(url_for('admin_users'))
+
+
 # ─── Session Packages ────────────────────────────────────────────────────────
 @app.route('/paketler')
 @login_required
+@manager_required
 def packages():
     q = SessionPackage.query.filter_by(is_active=True)
-    if not current_user.is_admin:
+    if not current_user.is_manager:
         q = q.filter_by(pt_id=current_user.id)
     pkg_list = q.order_by(SessionPackage.created_at.desc()).all()
     return render_template('packages.html', packages=pkg_list)
@@ -980,8 +1152,9 @@ def packages():
 
 @app.route('/paket/olustur', methods=['GET', 'POST'])
 @login_required
+@manager_required
 def package_create():
-    pt_list = User.query.filter_by(role='pt', is_active=True).all()
+    pt_list = User.query.filter_by(is_active=True).filter(User.role.in_(['pt', 'yonetici'])).all()
     members = Member.query.filter_by(is_active=True).order_by(Member.last_name).all()
 
     if request.method == 'POST':
@@ -1049,9 +1222,10 @@ def package_create():
 
 @app.route('/paket/<int:pid>')
 @login_required
+@manager_required
 def package_detail(pid):
     pkg = db.session.get(SessionPackage, pid) or abort(404)
-    if not current_user.is_admin and pkg.pt_id != current_user.id:
+    if not current_user.is_manager and pkg.pt_id != current_user.id:
         abort(403)
     sessions = pkg.pkg_sessions.order_by(Session.date, Session.start_time).all()
     return render_template('package_detail.html', pkg=pkg, sessions=sessions)
@@ -1059,9 +1233,10 @@ def package_detail(pid):
 
 @app.route('/paket/<int:pid>/sil', methods=['POST'])
 @login_required
+@manager_required
 def package_delete(pid):
     pkg = db.session.get(SessionPackage, pid) or abort(404)
-    if not current_user.is_admin and pkg.pt_id != current_user.id:
+    if not current_user.is_manager and pkg.pt_id != current_user.id:
         abort(403)
     pkg.is_active = False
     db.session.commit()
@@ -1071,10 +1246,11 @@ def package_delete(pid):
 
 @app.route('/seans/<int:sid>/iptal', methods=['POST'])
 @login_required
+@manager_required
 def session_cancel(sid):
     """Cancel a session with burn/keep credit choice (package or weekly schedule)."""
     sess = db.session.get(Session, sid) or abort(404)
-    if not current_user.is_admin and sess.pt_id != current_user.id:
+    if not current_user.is_manager and sess.pt_id != current_user.id:
         abort(403)
 
     burn = request.form.get('burn') == '1'
@@ -1243,4 +1419,4 @@ if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     print(f"\n  Uygulama calisiyor: http://localhost:{port}")
     print("  Durdurmak icin Ctrl+C\n")
-    app.run(host='0.0.0.0', port=port, debug=False)
+    app.run(host='0.0.0.0', port=port, debug=True)

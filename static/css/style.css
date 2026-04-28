@@ -425,3 +425,6 @@ hr { border-color: var(--border-color); opacity: 1; }
 .bg-success-subtle { background: rgba(16,185,129,.12) !important; }
 .bg-danger-subtle  { background: rgba(239,68,68,.12)  !important; }
 .text-success { color: var(--brand-accent) !important; }
+
+/* Hafta sonu satırları */
+.weekend-row { background-color: #fffbeb !important; }

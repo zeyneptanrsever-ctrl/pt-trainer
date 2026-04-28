@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if action == 'add' %}Kullanıcı Ekle{% else %}Kullanıcı Düzenle{% endif %} — PT Yönetim{% endblock %}
+{% block title %}{% if action == 'add' %}Kullanıcı Ekle{% else %}Kullanıcı Düzenle{% endif %} — Replog System{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
@@ -18,21 +18,26 @@
       <div class="card-body p-4">
         <form method="POST">
           <div class="row g-3">
-            <div class="col-12">
-              <label class="form-label fw-semibold">Ad Soyad <span class="text-danger">*</span></label>
-              <input type="text" name="full_name" class="form-control" required
-                     value="{{ user.full_name if user else '' }}" placeholder="Ahmet Yılmaz">
+            <div class="col-6">
+              <label class="form-label fw-semibold">Ad <span class="text-danger">*</span></label>
+              <input type="text" name="first_name" id="first_name" class="form-control capitalize-name" required
+                     value="{{ user.full_name.split()[0] if user and user.full_name else '' }}"
+                     placeholder="Ahmet">
+            </div>
+            <div class="col-6">
+              <label class="form-label fw-semibold">Soyad <span class="text-danger">*</span></label>
+              <input type="text" name="last_name" id="last_name" class="form-control capitalize-name" required
+                     value="{{ user.full_name.split()[1:]|join(' ') if user and user.full_name else '' }}"
+                     placeholder="Yılmaz">
             </div>
             <div class="col-12">
               <label class="form-label fw-semibold">Kullanıcı Adı <span class="text-danger">*</span></label>
-              <input type="text" name="username" class="form-control" required
+              <input type="text" name="username" id="username" class="form-control" required
                      value="{{ user.username if user else '' }}"
-                     placeholder="ahmet_pt" autocomplete="off">
-            </div>
-            <div class="col-12">
-              <label class="form-label fw-semibold">E-posta</label>
-              <input type="email" name="email" class="form-control"
-                     value="{{ user.email or '' if user else '' }}">
+                     placeholder="ahmet.yilmaz" autocomplete="off">
+              <div class="form-text" id="usernameHint" style="display:none">
+                <i class="fa-solid fa-wand-magic-sparkles me-1 text-primary"></i>Ad soyada göre otomatik oluşturuldu, değiştirebilirsiniz.
+              </div>
             </div>
             <div class="col-12">
               <label class="form-label fw-semibold">
@@ -54,7 +59,10 @@
               <label class="form-label fw-semibold">Rol <span class="text-danger">*</span></label>
               <select name="role" class="form-select">
                 <option value="pt" {% if not user or user.role == 'pt' %}selected{% endif %}>PT (Personal Trainer)</option>
-                <option value="admin" {% if user and user.role == 'admin' %}selected{% endif %}>Admin (Yönetici)</option>
+                <option value="yonetici" {% if user and user.role == 'yonetici' %}selected{% endif %}>Yönetici</option>
+                {% if current_user.is_admin %}
+                <option value="admin" {% if user and user.role == 'admin' %}selected{% endif %}>Admin (Süper Admin)</option>
+                {% endif %}
               </select>
             </div>
             {% if action == 'edit' %}
@@ -91,5 +99,56 @@ function togglePw() {
   inp.type = inp.type === 'password' ? 'text' : 'password';
   eye.className = inp.type === 'password' ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash';
 }
+
+const TR_MAP = {'ç':'c','Ç':'c','ğ':'g','Ğ':'g','ı':'i','İ':'i',
+                'ö':'o','Ö':'o','ş':'s','Ş':'s','ü':'u','Ü':'u'};
+
+function toSlug(str) {
+  return str.trim().split('').map(c => TR_MAP[c] || c).join('')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function capitalizeName(str) {
+  return str.replace(/\S+/g, w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+}
+
+const firstEl    = document.getElementById('first_name');
+const lastEl     = document.getElementById('last_name');
+const usernameEl = document.getElementById('username');
+const hintEl     = document.getElementById('usernameHint');
+
+[firstEl, lastEl].forEach(el => {
+  if (!el) return;
+  el.addEventListener('input', function() {
+    const pos = this.selectionStart;
+    this.value = capitalizeName(this.value);
+    this.setSelectionRange(pos, pos);
+  });
+});
+
+{% if action == 'add' %}
+let usernameTouched = false;
+
+function generateUsername() {
+  const first = toSlug(firstEl.value);
+  const last  = toSlug(lastEl.value);
+  if (!first) return '';
+  return last ? first + '.' + last : first;
+}
+
+usernameEl.addEventListener('input', function() {
+  usernameTouched = this.value !== '' && this.value !== generateUsername();
+  hintEl.style.display = usernameTouched ? 'none' : '';
+});
+
+[firstEl, lastEl].forEach(el => {
+  el.addEventListener('input', function() {
+    if (usernameTouched) return;
+    const generated = generateUsername();
+    usernameEl.value = generated;
+    hintEl.style.display = generated ? '' : 'none';
+  });
+});
+{% endif %}
 </script>
 {% endblock %}

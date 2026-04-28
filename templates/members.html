@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Üyeler — PT Yönetim{% endblock %}
+{% block title %}Üyeler — Replog System{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="https://cdn.datatables.net/1.13.8/css/dataTables.bootstrap5.min.css">
@@ -81,8 +81,14 @@
                 </a>
                 <form method="POST" action="{{ url_for('member_delete', mid=m.id) }}"
                       onsubmit="return confirm('{{ m.full_name }} pasif yapılsın mı?')">
-                  <button type="submit" class="btn btn-outline-danger rounded-0 rounded-end" title="Pasif Yap">
+                  <button type="submit" class="btn btn-outline-warning rounded-0" title="Pasif Yap">
                     <i class="fa-solid fa-user-xmark"></i>
+                  </button>
+                </form>
+                <form method="POST" action="{{ url_for('member_hard_delete', mid=m.id) }}"
+                      onsubmit="return confirm('{{ m.full_name }} ve tüm seansları kalıcı olarak silinecek.\nBu işlem geri alınamaz. Emin misiniz?')">
+                  <button type="submit" class="btn btn-outline-danger rounded-0 rounded-end" title="Kalıcı Sil">
+                    <i class="fa-solid fa-trash"></i>
                   </button>
                 </form>
               </div>

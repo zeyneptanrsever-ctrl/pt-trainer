@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if action == 'add' %}Üye Ekle{% else %}Üye Düzenle{% endif %} — PT Yönetim{% endblock %}
+{% block title %}{% if action == 'add' %}Üye Ekle{% else %}Üye Düzenle{% endif %} — Replog System{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
@@ -20,35 +20,13 @@
           <div class="row g-3">
             <div class="col-md-6">
               <label class="form-label fw-semibold">Ad <span class="text-danger">*</span></label>
-              <input type="text" name="first_name" class="form-control"
+              <input type="text" name="first_name" id="first_name" class="form-control capitalize-name"
                      value="{{ member.first_name if member else '' }}" required>
             </div>
             <div class="col-md-6">
               <label class="form-label fw-semibold">Soyad <span class="text-danger">*</span></label>
-              <input type="text" name="last_name" class="form-control"
+              <input type="text" name="last_name" id="last_name" class="form-control capitalize-name"
                      value="{{ member.last_name if member else '' }}" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold">Telefon</label>
-              <div class="input-group">
-                <span class="input-group-text"><i class="fa-solid fa-phone"></i></span>
-                <input type="tel" name="phone" class="form-control"
-                       value="{{ member.phone or '' if member else '' }}"
-                       placeholder="0500 000 00 00">
-              </div>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label fw-semibold">E-posta</label>
-              <div class="input-group">
-                <span class="input-group-text"><i class="fa-solid fa-envelope"></i></span>
-                <input type="email" name="email" class="form-control"
-                       value="{{ member.email or '' if member else '' }}">
-              </div>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label fw-semibold">Doğum Tarihi</label>
-              <input type="date" name="birth_date" class="form-control"
-                     value="{{ member.birth_date.strftime('%Y-%m-%d') if member and member.birth_date else '' }}">
             </div>
             <div class="col-md-4">
               <label class="form-label fw-semibold">
@@ -71,6 +49,15 @@
                        min="1" max="999" placeholder="12"
                        value="{{ member.agreed_sessions if member else '' }}">
                 <span class="input-group-text">ders</span>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Telefon</label>
+              <div class="input-group">
+                <span class="input-group-text"><i class="fa-solid fa-phone"></i></span>
+                <input type="tel" name="phone" class="form-control"
+                       value="{{ member.phone or '' if member else '' }}"
+                       placeholder="0500 000 00 00">
               </div>
             </div>
             <div class="col-12">
@@ -102,4 +89,24 @@
     </div>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function capitalizeName(str) {
+  return str.replace(/\S+/g, function(w) {
+    return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  });
+}
+document.querySelectorAll('.capitalize-name').forEach(function(el) {
+  el.addEventListener('input', function() {
+    const pos = this.selectionStart;
+    this.value = capitalizeName(this.value);
+    this.setSelectionRange(pos, pos);
+  });
+  el.addEventListener('blur', function() {
+    this.value = capitalizeName(this.value);
+  });
+});
+</script>
 {% endblock %}

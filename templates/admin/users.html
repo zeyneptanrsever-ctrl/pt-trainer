@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}PT Kullanıcıları — PT Yönetim{% endblock %}
+{% block title %}PT Kullanıcıları — Replog System{% endblock %}
 
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3">
@@ -34,9 +34,11 @@
             <td>{{ u.email or '—' }}</td>
             <td>
               {% if u.role == 'admin' %}
-                <span class="badge bg-warning text-dark">Admin</span>
+                <span class="badge bg-warning text-dark">Süper Admin</span>
+              {% elif u.role == 'yonetici' %}
+                <span class="badge bg-info text-white">Yönetici</span>
               {% else %}
-                <span class="badge bg-info">PT</span>
+                <span class="badge bg-secondary">PT</span>
               {% endif %}
             </td>
             <td>
@@ -48,20 +50,29 @@
             </td>
             <td>{{ u.created_at.strftime('%d.%m.%Y') }}</td>
             <td class="text-end">
+              {% set can_manage = current_user.is_admin or u.role != 'admin' %}
               <div class="btn-group btn-group-sm">
                 <a href="{{ url_for('availability', pt_id=u.id) }}"
                    class="btn btn-outline-info" title="Müsaitlik">
                   <i class="fa-solid fa-clock"></i>
                 </a>
+                {% if can_manage %}
                 <a href="{{ url_for('admin_user_edit', uid=u.id) }}"
                    class="btn btn-outline-primary" title="Düzenle">
                   <i class="fa-solid fa-pen"></i>
                 </a>
-                {% if u.id != current_user.id %}
+                {% endif %}
+                {% if can_manage and u.id != current_user.id %}
                 <form method="POST" action="{{ url_for('admin_user_delete', uid=u.id) }}"
                       onsubmit="return confirm('{{ u.full_name }} hesabını devre dışı bırakmak istediğinize emin misiniz?')">
-                  <button type="submit" class="btn btn-outline-danger rounded-0 rounded-end" title="Devre Dışı Bırak">
+                  <button type="submit" class="btn btn-outline-warning rounded-0" title="Devre Dışı Bırak">
                     <i class="fa-solid fa-ban"></i>
+                  </button>
+                </form>
+                <form method="POST" action="{{ url_for('admin_user_hard_delete', uid=u.id) }}"
+                      onsubmit="return confirm('{{ u.full_name }} ve tüm seansları kalıcı olarak silinecek.\nBu işlem geri alınamaz. Emin misiniz?')">
+                  <button type="submit" class="btn btn-outline-danger rounded-0 rounded-end" title="Kalıcı Sil">
+                    <i class="fa-solid fa-trash"></i>
                   </button>
                 </form>
                 {% endif %}

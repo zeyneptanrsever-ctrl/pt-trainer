@@ -13,6 +13,8 @@ calistir.bat          # venv aktif edip python app.py çalıştırır
 
 İlk çalıştırmada admin şifresi `ILK_KURULUM_SIFRE.txt` dosyasına yazılır.
 
+**Önemli:** `app.run(debug=True)` olarak ayarlıdır. Template değişiklikleri sunucuyu yeniden başlatmadan yansır, yalnızca tarayıcıda Ctrl+Shift+R (hard refresh) gerekir. Sunucu değişikliklerinde (app.py) Flask otomatik yeniden başlar.
+
 ## Teknoloji Yığını
 - **Backend:** Python 3, Flask 3.0, SQLAlchemy, Flask-Login, Werkzeug
 - **Veritabanı:** SQLite (`trainer.db`) — tüm veriler bu tek dosyada
@@ -51,7 +53,9 @@ trainer_app/
 ## Veritabanı Modelleri
 
 ### User (users)
-PT ve admin kullanıcıları. `role`: `admin` veya `pt`.
+PT ve admin kullanıcıları. `role`: `admin`, `yonetici` veya `pt`.
+- `is_manager` property: `admin` veya `yonetici` rolü için True döner.
+- `pt_list` sorgusu: `role IN ('pt', 'yonetici')` — her iki rol de seans alabilir.
 
 ### Member (members)
 Üyeler. Zorunlu alanlar: `first_name`, `last_name`, `membership_start`, `agreed_sessions`.
@@ -66,8 +70,8 @@ Bireysel seanslar. `session_type`: `normal` veya `kardiyo`.
 Sabit gün/saat tekrarlayan paketler. `day_of_week`: 0=Pzt … 6=Pzr.
 
 ### MemberSchedule (member_schedules)
-Üyenin haftalık tekrarlayan programı (seans ekle formundaki "Haftalık Program" sekmesinden kaydedilir).
-Her üye için gün/saat/süre bilgisini saklar. Seans üretiminde ve iptal sonrası ek ders eklemede kullanılır.
+Üyenin haftalık tekrarlayan programı. Seans üretiminde ve iptal sonrası ek ders eklemede kullanılır.
+**Not:** Seans ekle formunda üye seçildiğinde MemberSchedule'dan gün/saat otomatik doldurulmaz — kullanıcı elle seçer. Yalnızca `membership_start` ve `agreed_sessions` otomatik gelir.
 
 ### Availability (availabilities)
 PT'nin müsait olduğu gün/saat aralıkları.
@@ -78,11 +82,12 @@ PT'nin müsait olduğu gün/saat aralıkları.
 check_slot_conflict(pt_id, date, start, end, exclude_id, session_type)
 # Kardiyo ise her zaman None döner (çakışmaz).
 # Normal seanslar için sadece diğer normal seanslarla çakışmayı kontrol eder.
-# NULL session_type sorunu: init_db()'de UPDATE ile 'normal' yapılır.
 
 generate_from_schedule(member_id, pt_id, start_date, total, day_schedules)
 # day_schedules: [{day_of_week, session_time, duration_min}, ...]
-# Başlangıç tarihinden itibaren toplam kadar seans üretir, çakışmaları atlar.
+# ÖNCE tüm tarihleri kontrol eder. HERHANGİ BİR çakışma varsa hiçbir seans eklemez.
+# Returns (created_count, skipped_messages)
+# skipped_messages doluysa created_count=0 garantilidir.
 
 add_minutes(time_obj, minutes) → time_obj
 parse_time("HH:MM") → time_obj
@@ -94,7 +99,7 @@ first_occurrence(start_date, day_of_week) → date
 | Endpoint | Açıklama |
 |---|---|
 | `GET /api/seanslar` | FullCalendar için seans listesi (start, end, pt_id parametreleri) |
-| `GET /api/slot-kontrol` | Çakışma kontrolü (pt_id, date, start, end, session_type) |
+| `GET /api/slot-kontrol` | Çakışma kontrolü (pt_id, date, start, end, session_type, recur_weeks) |
 | `GET /api/uye-program/<mid>` | Üyenin kayıtlı haftalık programı + membership_start + agreed_sessions |
 | `GET /api/pt-gunluk/<pt_id>` | PT'nin önümüzdeki 8 haftadaki dolu saatleri (gün bazında) |
 | `GET /api/uyeler-ara` | Üye arama (autocomplete için) |
@@ -105,17 +110,37 @@ first_occurrence(start_date, day_of_week) → date
 - `burn=0` + normal seans → MemberSchedule'a bakılır, son seanstan sonraki ilk uygun güne seans eklenir
 
 ## Seans Ekleme Modları (session_form.html)
-**Haftalık Program sekmesi** (`mode=weekly`):
-1. Üye seçilir → AJAX ile `/api/uye-program/<mid>` çağrılır
-2. Önceki gün/saat seçimleri otomatik yüklenir
-3. Her gün satırında canlı çakışma kontrolü yapılır
-4. PT meşguliyet paneli (`/api/pt-gunluk/<id>`) gösterilir
-5. Submit → MemberSchedule güncellenir + seanslar üretilir
 
-**Manuel sekme** (`mode=manual`):
+### Haftalık Program sekmesi (`mode=weekly`)
+1. Üye seçilir → AJAX ile `/api/uye-program/<mid>` çağrılır
+2. `membership_start` ve `agreed_sessions` otomatik doldurulur, gün/saat seçimi elle yapılır
+3. Her gün satırında saat seçildiği an canlı çakışma kontrolü yapılır (`checkDayConflict`)
+4. Çakışma varsa durum sütununda kırmızı badge + "Çakışma var / [üye adı] ile dolu" mesajı
+5. Çakışmalı satır varken "Takvime Yerleştir" butonu devre dışı kalır
+6. Submit anında da tüm günler tekrar kontrol edilir (ikinci güvenlik katmanı)
+7. PT meşguliyet paneli (`/api/pt-gunluk/<id>`) gösterilir
+8. Submit → MemberSchedule güncellenir + seanslar üretilir
+
+**Çakışma davranışı:** `generate_from_schedule` önce tüm tarihleri tarar. Herhangi bir çakışma varsa **hiçbir seans eklenmez**, flash mesajıyla çakışan tarihler gösterilir.
+
+### Manuel sekme (`mode=manual`)
 - Satır satır tarih/saat girişi
 - Her satırda AJAX çakışma kontrolü + kırmızı uyarı
 - Kardiyo checkbox'ı
+
+## Çakışma Kontrolü — Frontend Detayları (session_form.html)
+
+### `checkDayConflict(i)` fonksiyonu
+- Saat veya süre değiştiğinde, checkbox işaretlendiğinde, PT değiştiğinde, başlangıç tarihi değiştiğinde tetiklenir
+- `baseDate = max(startDateW, bugün)` — geçmiş tarihlerle kontrol yapılmaz
+- `recur_weeks = ceil(totalSessions / seçiliGünSayısı)` — gerçek hafta sayısı hesaplanır
+- `_pendingChecks` sayacı: fetch devam ederken buton devre dışı kalır
+- **Timezone fix:** `localDateStr()` fonksiyonu kullanılır, `toISOString()` değil (UTC kayması engellenir)
+
+### `api_check_slot` backend
+- `recur_weeks` hafta boyunca aynı gün/saatte çakışma tarar
+- İlk çakışmada `{ok: false, message: "DD.MM.YYYY tarihinde X ile dolu (HH:MM-HH:MM)"}` döner
+- `session_type=kardiyo` ise her zaman `{ok: true}` döner
 
 ## Renk Paleti (style.css)
 ```css
@@ -129,6 +154,7 @@ first_occurrence(start_date, day_of_week) → date
 
 ## Roller ve Erişim
 - **admin**: Her şeyi görebilir/düzenleyebilir, PT filtresi aktif, kullanıcı yönetimi
+- **yonetici**: admin gibi davranır (is_manager=True), seans ekleyebilir, pt_list'te görünür
 - **pt**: Sadece kendi seanslarını görür, kendi üyelerini ekler
 
 ## Bilinen Kısıtlamalar

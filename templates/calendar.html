@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Takvim — PT Yönetim{% endblock %}
+{% block title %}Takvim — Replog System{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.11/index.global.min.css">
@@ -78,12 +78,14 @@
     </h4>
     <p class="text-muted mb-0 small" id="calendarSub">Tüm seanslar gösteriliyor</p>
   </div>
+  {% if current_user.is_manager %}
   <a href="{{ url_for('session_add') }}" class="btn btn-success">
     <i class="fa-solid fa-plus me-1"></i>Yeni Seans
   </a>
+  {% endif %}
 </div>
 
-{% if current_user.is_admin and pt_list %}
+{% if current_user.is_manager and pt_list %}
 <!-- ── PT Seçici ─────────────────────────────────────────────── -->
 <div class="card border-0 shadow-sm mb-3">
   <div class="card-body py-3 px-3">
@@ -105,9 +107,8 @@
         </div>
       </div>
 
-      {% set pt_colors = ['#4f46e5','#10b981','#f59e0b','#ef4444','#0ea5e9','#8b5cf6','#ec4899','#14b8a6'] %}
       {% for pt in pt_list %}
-      {% set color = pt_colors[loop.index0 % pt_colors|length] %}
+      {% set color = pt_colors_map[pt.id] %}
       {% set parts = pt.full_name.split() %}
       {% set initials = (parts[0][0] if parts|length > 0 else '') + (parts[1][0] if parts|length > 1 else '') %}
       <div class="pt-card"
@@ -117,8 +118,7 @@
           {{ initials | upper }}
         </div>
         <div class="pt-info">
-          <div class="pt-name">{{ parts[0] }}</div>
-          <div class="pt-sub">{{ parts[1] if parts|length > 1 else '' }}</div>
+          <div class="pt-name">{{ pt.full_name }}</div>
         </div>
       </div>
       {% endfor %}
@@ -238,6 +238,16 @@ document.addEventListener('DOMContentLoaded', function () {
             <div class="text-muted small fw-semibold mb-1">PERSONAL TRAINER</div>
             <div class="fw-semibold">${ep.pt_name}</div>
           </div>
+          ${ep.agreed_sessions ? `
+          <div class="col-6">
+            <div class="text-muted small fw-semibold mb-1">DERS</div>
+            <div class="fw-semibold">
+              <span class="badge bg-primary me-1" style="font-size:.9em">${ep.session_seq} / ${ep.agreed_sessions}</span>
+              <div class="progress mt-1" style="height:5px;width:100px">
+                <div class="progress-bar bg-primary" style="width:${Math.round(ep.session_seq/ep.agreed_sessions*100)}%"></div>
+              </div>
+            </div>
+          </div>` : ''}
           ${ep.package_id ? `
           <div class="col-6">
             <div class="text-muted small fw-semibold mb-1">PAKET</div>
@@ -252,10 +262,8 @@ document.addEventListener('DOMContentLoaded', function () {
           </div>` : ''}
         </div>`;
 
+      {% if current_user.is_manager %}
       document.getElementById('modalFooter').innerHTML = `
-        <a href="/seans/${e.id}/duzenle" class="btn btn-primary btn-sm">
-          <i class="fa-solid fa-pen me-1"></i>Düzenle
-        </a>
         ${ep.status === 'scheduled' ? `
         <form method="POST" action="/seans/${e.id}/durum" class="d-inline">
           <input type="hidden" name="status" value="completed">
@@ -268,11 +276,10 @@ document.addEventListener('DOMContentLoaded', function () {
         </form>` : `
         <button class="btn btn-outline-danger btn-sm" onclick="showCancelOptions(${e.id})">
           <i class="fa-solid fa-ban me-1"></i>İptal
-        </button>`}` : ''}
-        <form method="POST" action="/seans/${e.id}/sil" class="d-inline"
-              onsubmit="return confirm('Bu seansı silmek istediğinize emin misiniz?')">
-          <button class="btn btn-danger btn-sm"><i class="fa-solid fa-trash me-1"></i>Sil</button>
-        </form>`;
+        </button>`}` : ''}`;
+      {% else %}
+      document.getElementById('modalFooter').innerHTML = '';
+      {% endif %}
 
       new bootstrap.Modal(document.getElementById('sessionModal')).show();
     },

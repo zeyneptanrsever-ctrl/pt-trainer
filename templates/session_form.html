@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if action == 'add' %}Seans Ekle{% else %}Seans Düzenle{% endif %} — PT Yönetim{% endblock %}
+{% block title %}{% if action == 'add' %}Seans Ekle{% else %}Seans Düzenle{% endif %} — Replog System{% endblock %}
 
 {% block content %}
 <div class="row justify-content-center">
@@ -53,17 +53,14 @@
                 </div>
                 <div class="col-md-6">
                   <label class="form-label fw-semibold">Üye <span class="text-danger">*</span></label>
-                  <select name="member_id" id="memberSelectW" class="form-select" required>
-                    <option value="">Üye seçin...</option>
-                    {% for m in members %}
-                    <option value="{{ m.id }}"
-                      {% if m.id == prefill_member %}selected{% endif %}
-                      data-start="{{ m.membership_start.strftime('%Y-%m-%d') if m.membership_start else '' }}"
-                      data-total="{{ m.agreed_sessions or 0 }}">
-                      {{ m.full_name }}{% if m.phone %} — {{ m.phone }}{% endif %}
-                    </option>
-                    {% endfor %}
-                  </select>
+                  <div class="position-relative">
+                    <input type="text" id="memberSearchW" class="form-control"
+                           placeholder="İsim ile ara..." autocomplete="off"
+                           {% for m in members %}{% if m.id == prefill_member %}value="{{ m.full_name }}"{% endif %}{% endfor %}>
+                    <input type="hidden" name="member_id" id="memberIdW"
+                           value="{{ prefill_member if prefill_member else '' }}" required>
+                    <div id="memberDropdownW" class="dropdown-menu w-100" style="max-height:220px;overflow-y:auto;display:none"></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -82,7 +79,8 @@
                   <label class="form-label fw-semibold">Ders Sayısı <span class="text-danger">*</span></label>
                   <div class="input-group">
                     <input type="number" name="total_sessions" id="totalSessionsW"
-                           class="form-control" min="1" max="500" required>
+                           class="form-control" min="1" max="500" required
+                           onchange="checkAllDays()">
                     <span class="input-group-text">ders</span>
                   </div>
                 </div>
@@ -137,7 +135,7 @@
                 </thead>
                 <tbody>
                   {% for i in range(7) %}
-                  <tr id="dayRow_{{ i }}" class="{% if i >= 5 %}table-warning{% endif %}">
+                  <tr id="dayRow_{{ i }}" class="{% if i >= 5 %}weekend-row{% endif %}">
                     <td class="text-center">
                       <input class="form-check-input day-check" type="checkbox"
                              name="day_{{ i }}" id="dayCheck_{{ i }}" value="1"
@@ -227,14 +225,14 @@
                 </div>
                 <div class="col-md-6">
                   <label class="form-label fw-semibold">Üye <span class="text-danger">*</span></label>
-                  <select name="member_id" id="memberSelectM" class="form-select" required>
-                    <option value="">Üye seçin...</option>
-                    {% for m in members %}
-                    <option value="{{ m.id }}" {% if m.id == prefill_member %}selected{% endif %}>
-                      {{ m.full_name }}{% if m.phone %} — {{ m.phone }}{% endif %}
-                    </option>
-                    {% endfor %}
-                  </select>
+                  <div class="position-relative">
+                    <input type="text" id="memberSearchM" class="form-control"
+                           placeholder="İsim ile ara..." autocomplete="off"
+                           {% for m in members %}{% if m.id == prefill_member %}value="{{ m.full_name }}"{% endif %}{% endfor %}>
+                    <input type="hidden" name="member_id" id="memberIdM"
+                           value="{{ prefill_member if prefill_member else '' }}" required>
+                    <div id="memberDropdownM" class="dropdown-menu w-100" style="max-height:220px;overflow-y:auto;display:none"></div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -371,11 +369,42 @@
                   onsubmit="return confirm('Seansı silmek istediğinize emin misiniz?')" class="d-inline">
               <button class="btn btn-danger"><i class="fa-solid fa-trash me-1"></i>Sil</button>
             </form>
-            <button type="submit" class="btn btn-success px-4">
+            <button type="submit" class="btn btn-success px-4" id="editSaveBtn">
               <i class="fa-solid fa-floppy-disk me-2"></i>Kaydet
             </button>
           </div>
         </form>
+
+        <!-- Burn/Keep Modal -->
+        <div class="modal fade" id="cancelChoiceModal" tabindex="-1">
+          <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+              <div class="modal-header border-0 pb-0">
+                <h6 class="modal-title fw-bold"><i class="fa-solid fa-ban me-2 text-danger"></i>Seans İptal</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+              </div>
+              <div class="modal-body pt-2">
+                <div class="alert alert-warning py-2 px-3 small mb-0">
+                  Seans iptal edilecek.<br>Ders hakkı ne olsun?
+                </div>
+              </div>
+              <div class="modal-footer border-0 pt-2 flex-column gap-2">
+                <form method="POST" action="{{ url_for('session_cancel', sid=session.id) }}" class="w-100">
+                  <input type="hidden" name="burn" value="0">
+                  <button type="submit" class="btn btn-info text-white w-100">
+                    <i class="fa-solid fa-rotate-right me-1"></i>Hakkı Koru
+                  </button>
+                </form>
+                <form method="POST" action="{{ url_for('session_cancel', sid=session.id) }}" class="w-100">
+                  <input type="hidden" name="burn" value="1">
+                  <button type="submit" class="btn btn-danger w-100">
+                    <i class="fa-solid fa-fire me-1"></i>Dersi Yak
+                  </button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
     {% endif %}
@@ -395,6 +424,14 @@ const PREFILL_DATE   = "{{ prefill_date }}";
    HAFTALIK PROGRAM TAB
    ──────────────────────────────────────────────────────────────── */
 
+/** Tarih nesnesini YYYY-MM-DD string'e çevirir (yerel saat, timezone kayması olmadan) */
+function localDateStr(d) {
+  const y  = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const da = String(d.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+
 /** İlk tarihten itibaren dow (0=Pzt) gününün ilk tarihini hesapla */
 function getFirstOccurrence(startDateStr, dow) {
   const start    = new Date(startDateStr + 'T00:00:00');
@@ -403,7 +440,7 @@ function getFirstOccurrence(startDateStr, dow) {
   if (daysAhead < 0) daysAhead += 7;
   const result = new Date(start);
   result.setDate(result.getDate() + daysAhead);
-  return result.toISOString().slice(0, 10);
+  return localDateStr(result);
 }
 
 async function checkDayConflict(i) {
@@ -417,19 +454,27 @@ async function checkDayConflict(i) {
   const timeVal  = document.getElementById(`dayTime_${i}`)?.value;
   const durVal   = parseInt(document.getElementById(`dayDur_${i}`)?.value || 60);
 
-  if (!ptId || !startStr || !timeVal) { badge.innerHTML = ''; return; }
+  if (!ptId || !timeVal) { badge.innerHTML = ''; return; }
 
-  const firstDate = getFirstOccurrence(startStr, i);
+  // Geçmişe bakmak anlamsız: startDateW ve bugünden büyük olanı kullan
+  const today    = localDateStr(new Date());
+  const baseDate = (!startStr || startStr < today) ? today : startStr;
+  const firstDate = getFirstOccurrence(baseDate, i);
   const [h, m]    = timeVal.split(':').map(Number);
   const endTotal  = h * 60 + m + durVal;
   const endStr    = String(Math.floor(endTotal / 60) % 24).padStart(2, '0')
                   + ':' + String(endTotal % 60).padStart(2, '0');
 
   badge.innerHTML = '<span class="spinner-border spinner-border-sm text-secondary" style="width:.9rem;height:.9rem"></span>';
+  _pendingChecks++;
+  updateWeeklySubmitBtn();
 
   try {
-    const params = new URLSearchParams({ pt_id: ptId, date: firstDate, start: timeVal, end: endStr });
-    const res    = await fetch('/api/slot-kontrol?' + params);
+    const totalSessions  = parseInt(document.getElementById('totalSessionsW')?.value) || 12;
+    const selectedDays   = Array.from({length: 7}, (_, d) => document.getElementById(`dayCheck_${d}`)?.checked ? 1 : 0).reduce((a,b) => a+b, 0) || 1;
+    const totalWeeks     = Math.ceil(totalSessions / selectedDays);
+    const params = new URLSearchParams({ pt_id: ptId, date: firstDate, start: timeVal, end: endStr, recur_weeks: totalWeeks });
+    const res    = await fetch('/api/slot-kontrol?' + params, { cache: 'no-store' });
     const data   = await res.json();
     const row    = document.getElementById(`dayRow_${i}`);
 
@@ -438,12 +483,18 @@ async function checkDayConflict(i) {
       row?.classList.remove('table-danger');
     } else {
       const tip = data.message || 'Çakışma var';
-      badge.innerHTML = `<span class="badge bg-danger" title="${tip}"><i class="fa-solid fa-xmark me-1"></i>Dolu</span>
-                         <div class="text-danger" style="font-size:.7rem;line-height:1.2">${tip}</div>`;
+      badge.innerHTML = `<span class="badge bg-danger px-2 py-1" style="font-size:.8rem;white-space:normal;text-align:left;display:inline-block;max-width:220px">
+        <i class="fa-solid fa-triangle-exclamation me-1"></i>Çakışma var<br>
+        <span style="font-weight:400;font-size:.75rem">${tip}</span>
+      </span>`;
       row?.classList.add('table-danger');
     }
+  } catch(e) {
+    badge.innerHTML = '';
+  } finally {
+    _pendingChecks--;
     updateWeeklySubmitBtn();
-  } catch(e) { badge.innerHTML = ''; }
+  }
 }
 
 function checkAllDays() {
@@ -452,12 +503,15 @@ function checkAllDays() {
   }
 }
 
+let _pendingChecks = 0;
+
 function updateWeeklySubmitBtn() {
   const btn = document.getElementById('weeklySubmitBtn');
   if (!btn) return;
   const hasConflict = document.querySelectorAll('#tabWeekly .table-danger').length > 0;
-  btn.disabled = hasConflict;
-  btn.title    = hasConflict ? 'Çakışan günler düzeltilmeden kaydedilemez.' : '';
+  btn.disabled = hasConflict || _pendingChecks > 0;
+  btn.title = hasConflict    ? 'Çakışan günler düzeltilmeden kaydedilemez.' :
+              _pendingChecks ? 'Çakışma kontrolü yapılıyor…' : '';
 }
 
 /* ── PT Meşguliyet Paneli ──────────────────────────────────────── */
@@ -546,10 +600,15 @@ async function loadMemberSchedule(mid) {
     if (data.membership_start) document.getElementById('startDateW').value = data.membership_start;
     if (data.agreed_sessions > 0) document.getElementById('totalSessionsW').value = data.agreed_sessions;
 
+    const remaining = data.agreed_sessions - data.scheduled_count;
+    const infoExtra = remaining > 0
+      ? ` | Kalan: ${remaining} ders`
+      : ` | Tüm dersler planlanmış`;
+
     const infoDiv = document.getElementById('memberInfo');
     if (data.membership_start || data.agreed_sessions) {
       document.getElementById('memberInfoText').textContent =
-        `Başlangıç: ${data.membership_start || '—'}  |  Anlaşılan: ${data.agreed_sessions} ders`;
+        `Başlangıç: ${data.membership_start || '—'}  |  Anlaşılan: ${data.agreed_sessions} ders${infoExtra}`;
       infoDiv.classList.remove('d-none');
     }
 
@@ -565,20 +624,7 @@ async function loadMemberSchedule(mid) {
       document.getElementById(`dayRow_${i}`)?.classList.remove('table-danger');
     }
 
-    // Kayıtlı programı yükle + çakışma kontrol et
-    const promises = [];
-    data.schedule.forEach(s => {
-      const cb = document.getElementById(`dayCheck_${s.day_of_week}`);
-      if (cb) {
-        cb.checked = true;
-        const tEl = document.getElementById(`dayTime_${s.day_of_week}`);
-        const dEl = document.getElementById(`dayDur_${s.day_of_week}`);
-        tEl.disabled = false; tEl.value = s.session_time;
-        dEl.disabled = false; dEl.value = String(s.duration_min);
-        promises.push(checkDayConflict(s.day_of_week));
-      }
-    });
-    await Promise.all(promises);
+    // Kayıtlı program bilgisi yüklenmez — kullanıcı gün/saat seçimini elle yapar
   } catch(e) { console.error(e); }
 }
 
@@ -680,7 +726,7 @@ async function checkRowConflict(idx) {
   });
   if (EXCLUDE_ID) params.append('exclude', EXCLUDE_ID);
   try {
-    const res  = await fetch('/api/slot-kontrol?' + params);
+    const res  = await fetch('/api/slot-kontrol?' + params, { cache: 'no-store' });
     const data = await res.json();
     conflictState[idx] = !data.ok;
     const tr = document.getElementById(`row_${idx}`);
@@ -703,9 +749,81 @@ function updateSubmitBtn() {
   if (btn) btn.disabled = Object.values(conflictState).some(Boolean);
 }
 
+/* ── Üye arama autocomplete ──────────────────────────────────── */
+function initMemberSearch(searchId, hiddenId, dropdownId, onSelect) {
+  const searchEl   = document.getElementById(searchId);
+  const hiddenEl   = document.getElementById(hiddenId);
+  const dropdownEl = document.getElementById(dropdownId);
+  if (!searchEl) return;
+
+  let debounce;
+
+  searchEl.addEventListener('input', function() {
+    clearTimeout(debounce);
+    const q = this.value.trim();
+    hiddenEl.value = '';
+    if (q.length < 1) { dropdownEl.style.display = 'none'; return; }
+    debounce = setTimeout(async () => {
+      try {
+        const res  = await fetch('/api/uyeler-ara?q=' + encodeURIComponent(q));
+        const data = await res.json();
+        if (!data.length) {
+          dropdownEl.innerHTML = '<span class="dropdown-item-text text-muted small">Sonuç bulunamadı</span>';
+        } else {
+          dropdownEl.innerHTML = data.map(m =>
+            `<button type="button" class="dropdown-item" data-id="${m.id}" data-name="${m.text}">
+              <i class="fa-solid fa-user me-2 text-muted small"></i>${m.text}
+              ${m.phone ? `<span class="text-muted small ms-2">${m.phone}</span>` : ''}
+            </button>`
+          ).join('');
+          dropdownEl.querySelectorAll('.dropdown-item').forEach(btn => {
+            btn.addEventListener('click', function() {
+              hiddenEl.value  = this.dataset.id;
+              searchEl.value  = this.dataset.name;
+              dropdownEl.style.display = 'none';
+              if (onSelect) onSelect(this.dataset.id);
+            });
+          });
+        }
+        dropdownEl.style.display = 'block';
+      } catch(e) {}
+    }, 250);
+  });
+
+  // Dışarı tıklanınca kapat
+  document.addEventListener('click', function(e) {
+    if (!searchEl.contains(e.target) && !dropdownEl.contains(e.target)) {
+      dropdownEl.style.display = 'none';
+      // Seçim yapılmadıysa input'u temizle
+      if (!hiddenEl.value) searchEl.value = '';
+    }
+  });
+}
+
+/* ── Edit modunda iptal seçilince modal aç ───────────────────── */
+document.addEventListener('DOMContentLoaded', function() {
+  const editForm = document.querySelector('.card-body form[method="POST"]');
+  if (ACTION === 'edit' && editForm) {
+    editForm.addEventListener('submit', function(e) {
+      const status = editForm.querySelector('[name="status"]')?.value;
+      if (status === 'cancelled') {
+        e.preventDefault();
+        new bootstrap.Modal(document.getElementById('cancelChoiceModal')).show();
+      }
+    });
+  }
+});
+
 /* ── Init ─────────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', function() {
   if (ACTION === 'add') {
+    // Haftalık sekme: üye seçince programı yükle
+    initMemberSearch('memberSearchW', 'memberIdW', 'memberDropdownW', function(mid) {
+      loadMemberSchedule(mid);
+    });
+    // Manuel sekme
+    initMemberSearch('memberSearchM', 'memberIdM', 'memberDropdownM', null);
+
     addRow();
 
     // PT değişince: çakışmaları yeniden kontrol et + meşguliyet panelini güncelle
@@ -717,6 +835,28 @@ document.addEventListener('DOMContentLoaded', function() {
     // Başlangıç tarihi değişince: çakışmaları yeniden kontrol et
     document.getElementById('startDateW')?.addEventListener('change', function() {
       checkAllDays();
+    });
+
+    // Submit anında tüm günleri tekrar kontrol et — asenkron sonuçlar yetişmemişse yakala
+    document.getElementById('weeklyForm')?.addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const form = this;
+      const btn  = document.getElementById('weeklySubmitBtn');
+      if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Kontrol ediliyor…'; }
+
+      const checks = [];
+      for (let i = 0; i < 7; i++) {
+        if (document.getElementById(`dayCheck_${i}`)?.checked) checks.push(checkDayConflict(i));
+      }
+      await Promise.all(checks);
+
+      const hasConflict = document.querySelectorAll('#tabWeekly .table-danger').length > 0;
+      if (hasConflict) {
+        if (btn) { btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles me-2"></i>Takvime Yerleştir'; }
+        updateWeeklySubmitBtn();
+      } else {
+        form.submit();
+      }
     });
 
     // Sayfa ilk açıldığında PT panelini yükle
